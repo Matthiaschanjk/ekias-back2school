@@ -1,6 +1,6 @@
 /**
  * npm run check:leaks   Looks for answers in everything git would publish, and in the built site.
- * Common answers such as "Pen" turn up in any text, so it looks for the 6,000 rare, long ones. One of them in a file means trouble.
+ * Common answers such as "Pen" turn up in any text, so it looks for the 6,000 rare, long ones and for every question. One of them in a file means trouble.
  */
 import { execSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -18,9 +18,10 @@ for (const file of [...tracked, ...built]) {
   if (file === "package-lock.json") continue;
   const text = readFileSync(file, "utf8").toLowerCase();
   for (const name of rare) if (text.includes(name)) found.push(`${file} contains the answer "${name}"`);
+  for (const q of bank) if (text.includes(q.text.toLowerCase())) found.push(`${file} contains the question "${q.text}"`);
   if (secrets.some((s) => text.includes(s))) found.push(`${file} contains a PIN`);
 }
-console.log(`Looked for ${rare.length.toLocaleString("en")} rare answers and ${secrets.length} PINs in ${tracked.length} files for GitHub and ${built.length} files of the built site.`);
+console.log(`Looked for ${rare.length.toLocaleString("en")} rare answers, ${bank.length} questions and ${secrets.length} PINs in ${tracked.length} files for GitHub and ${built.length} files of the built site.`);
 for (const f of found) console.log("FAIL  " + f);
-if (!found.length) console.log("PASS  no answers, PINs or private files");
+if (!found.length) console.log("PASS  no questions, answers, PINs or private files");
 process.exit(found.length ? 1 : 0);

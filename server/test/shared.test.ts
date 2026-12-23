@@ -15,7 +15,7 @@ describe("the bank as a CSV file", () => {
     expect(writeBank(readBank(file).questions)).toBe(file);
   });
   test("answers can be typed one per line, with other spellings after a bar", () => {
-    expect(parseAnswers("Pen | ballpoint pen\n\n Pencil \nEraser|rubber")).toEqual([["Pen", "ballpoint pen"], ["Pencil"], ["Eraser", "rubber"]]);
+    expect(parseAnswers("Doormat | welcome mat\n\n Gutter \nFootpath|trail")).toEqual([["Doormat", "welcome mat"], ["Gutter"], ["Footpath", "trail"]]);
   });
   test("a blank id gets the category's letters and the next free number", () => {
     const { questions } = readBank(HEAD + "PC01,Pencil Case,Name a pen,,a,b,c,d,e,f\n,Pencil Case,Name a case,,a,b,c,d,e,f\n,Brand New,Name a thing,,a,b,c,d,e,f\n");
@@ -41,8 +41,8 @@ describe("the bank as a CSV file", () => {
     expect([added, changed, removed].map((l) => l.map((q) => q.id))).toEqual([["AA04"], ["AA02"], ["AA03"]]);
   });
   test("a name that another answer already takes is reported", () => {
-    const { questions } = readBank(HEAD + "AA01,A,Name a bag,bag,Tote,Satchel | tote,Clutch,,,\n");
-    expect(clashes(questions[0], { buildIndex, check })).toEqual(['"tote" (15) counts as "Tote" (10).']);
+    const { questions } = readBank(HEAD + "AA01,A,Name a mat,mat,Doormat,Rug | doormat,Bath,,,\n");
+    expect(clashes(questions[0], { buildIndex, check })).toEqual(['"doormat" (15) counts as "Doormat" (10).']);
   });
 });
 

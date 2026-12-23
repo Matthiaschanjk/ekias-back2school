@@ -38,7 +38,7 @@ export function parseCsv(text: string): { row: number; cells: string[] }[] {
 
 const tidy = (s: string) => s.replace(/\s+/g, " ").trim();
 
-/** "Pen | ballpoint pen; Pencil" becomes [["Pen", "ballpoint pen"], ["Pencil"]]. The editor's one-per-line text works too. */
+/** "Doormat | welcome mat; Gutter" becomes [["Doormat", "welcome mat"], ["Gutter"]]. The editor's one-per-line text works too. */
 export function parseAnswers(text: string): string[][] {
   return text.split(/[;\n]/).map((a) => a.split("|").map(tidy).filter(Boolean)).filter((a) => a.length);
 }

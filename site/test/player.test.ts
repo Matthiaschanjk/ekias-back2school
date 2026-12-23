@@ -86,10 +86,10 @@ test("when the host ends the round during a question, the results come at once",
   expect(stage().is).toBe("results");
 });
 test("a suggestion is put in the answer box, and a wrong guess empties it", () => {
-  atQuestion(); player.draft.value = "protracter"; player.guess();
-  expect(sent.at(-1)).toMatchObject({ t: "guess", i: 0, text: "protracter" });
-  hear({ t: "hint", i: 0, text: "Protractor" });
-  expect([player.draft.value, player.reply.value]).toEqual(["Protractor", { is: "hint", text: "Protractor" }]);
+  atQuestion(); player.draft.value = "wethervane"; player.guess();
+  expect(sent.at(-1)).toMatchObject({ t: "guess", i: 0, text: "wethervane" });
+  hear({ t: "hint", i: 0, text: "Weathervane" });
+  expect([player.draft.value, player.reply.value]).toEqual(["Weathervane", { is: "hint", text: "Weathervane" }]);
   player.draft.value = "banana"; player.guess(); hear({ t: "no", i: 0, text: "banana" });
   expect([player.draft.value, player.reply.value]).toEqual(["", { is: "no", text: "banana" }]);
 });

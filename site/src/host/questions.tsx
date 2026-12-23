@@ -73,10 +73,10 @@ function Editor({ desk, question, lines, close }: { desk: Desk; question: BankQu
       {warnings.length > 0 && <div class="bad" role="alert"><p>The same answer is listed twice, and the first one wins:</p><ul>{warnings.slice(0, 12).map((w) => <li key={w}>{w}</li>)}</ul>{warnings.length > 12 && <p>and {warnings.length - 12} more</p>}</div>}
       <div class="fields">
         <label>Category<input value={category} list="categories" onInput={(e) => { changed(); setCategory(e.currentTarget.value); }} /></label><datalist id="categories">{[...new Set(lines.map((q) => q.category))].map((c) => <option key={c} value={c} />)}</datalist>
-        <label class="wide">Question<input value={text} onInput={(e) => { changed(); setText(e.currentTarget.value); }} placeholder="Name a type of bag" /></label>
-        <label class="wide">Words that don't matter, with ; between them<input value={ignore} onInput={(e) => { changed(); setIgnore(e.currentTarget.value); }} placeholder={'bag   (then "tote" and "tote bag" both count)'} /></label>
+        <label class="wide">Question<input value={text} onInput={(e) => { changed(); setText(e.currentTarget.value); }} placeholder="Name a type of mat" /></label>
+        <label class="wide">Words that don't matter, with ; between them<input value={ignore} onInput={(e) => { changed(); setIgnore(e.currentTarget.value); }} placeholder={'mat   (then "door" and "door mat" both count)'} /></label>
       </div>
-      <p class="hint">One answer per line. Other spellings of the same answer follow a bar: Eraser | rubber</p>
+      <p class="hint">One answer per line. Other spellings of the same answer follow a bar: Doormat | welcome mat</p>
       <div class="tierfields">{POINTS.map((p) => <label key={p}><span><Art id={"t" + p} size={24} />{p}, {settings.tiers[p].name}<small>{parseAnswers(tiers[p]).length}</small></span><textarea rows={8} spellcheck={false} value={tiers[p]} onInput={(e) => { changed(); setTiers({ ...tiers, [p]: e.currentTarget.value }); }} /></label>)}</div>
     </Window>
   );

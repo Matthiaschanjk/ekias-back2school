@@ -198,7 +198,8 @@ const checks: [boolean, string][] = [
   [boards === COUNT, `${boards} of ${COUNT} players' leaderboards match the server's`],
   [at(replies, 0.95) <= 500, `95% of ${replies.length.toLocaleString("en")} replies within ${at(replies, 0.95).toFixed(0)} ms (half within ${at(replies, 0.5).toFixed(0)}, slowest ${Math.max(...replies).toFixed(0)})`],
   [written > 0 && written < 5_500, `${written.toLocaleString("en")} database rows written for joining and the round`],
-  [at(gaps, 0.05) > 850, `leaderboard updates ${at(gaps, 0.5).toFixed(0)} ms apart`],
+  // Counted over the whole test: a hiccup on this computer can make two updates look closer together than they were sent.
+  [Math.max(...bots.map((b) => b.boards.length / ((b.boards.at(-1)! - b.boards[0]) / 1000 + 1))) <= 1.02 && at(gaps, 0.5) > 980, `leaderboard updates at most once a second (typically ${at(gaps, 0.5).toFixed(0)} ms apart)`],
   [problems.length === 0, problems.length ? `${problems.length} problems: ${problems.slice(0, 5).join(" | ")}` : "no unexpected messages or errors"],
 ];
 console.log(`\nThe round took ${took.toFixed(0)} s. ${hints} "did you mean", ${wrong} "not on our list". 95% joined within ${at(joins, 0.95).toFixed(0)} ms. Each phone received about ${(received / COUNT / 1024).toFixed(0)} KB. This program's own delays: 95% under ${at(lags, 0.95).toFixed(0)} ms, longest ${Math.max(...lags).toFixed(0)} ms.`);
