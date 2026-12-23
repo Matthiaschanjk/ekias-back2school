@@ -1,0 +1,17 @@
+{
+  // The game server: one Worker, and one Durable Object per room. Deploy it from this computer with: npx wrangler deploy
+  // It can't be deployed from GitHub, because the answers (server/questions.json) are never in the repo.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ekias-back2school",
+  "main": "server/src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "send_metrics": false,
+  // The only website that may connect, apart from localhost.
+  "vars": { "SITE_ORIGIN": "https://matthiaschanjk.github.io" },
+  "durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "Room" }] },
+  // Only SQLite-backed objects are allowed on the free plan.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "observability": { "enabled": false }
+}

@@ -1,0 +1,37 @@
+{
+  "name": "ekias-back2school",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.12.0" },
+  "scripts": {
+    "import": "node --experimental-strip-types --no-warnings server/scripts/import-bank.ts",
+    "test": "vitest run",
+    "typecheck": "tsc -p server && tsc -p server/tsconfig.node.json && tsc -p site",
+    "dev:server": "wrangler dev --port 8787",
+    "dev:site": "vite site",
+    "build": "vite build site",
+    "bots": "node --experimental-strip-types --no-warnings server/scripts/bots.ts",
+    "check:door": "node --experimental-strip-types --no-warnings server/scripts/check-door.ts",
+    "deploy:server": "wrangler deploy"
+  },
+  "dependencies": {
+    "@fontsource-variable/nunito": "5.3.1",
+    "@fontsource/lilita-one": "5.3.1",
+    "@preact/signals": "2.12.0",
+    "preact": "11.3.0",
+    "uqr": "0.1.3"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261217.1",
+    "@preact/preset-vite": "2.10.6",
+    "@types/node": "^22.12.0",
+    "@types/ws": "8.18.2",
+    "playwright": "1.66.1",
+    "sharp": "0.35.6",
+    "typescript": "7.1.2",
+    "vite": "8.4.5",
+    "vitest": "5.1.2",
+    "wrangler": "4.172.1",
+    "ws": "8.23.4"
+  }
+}

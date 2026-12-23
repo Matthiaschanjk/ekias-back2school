@@ -1,0 +1,28 @@
+# Answers. This repo is public, so none of these may ever be committed (CLAUDE.md, rule 2).
+question-bank.csv
+server/questions.json
+ekias-back2school-prompt.md
+server/test/private/
+# Any other export of the bank or of the results.
+*.csv
+
+# Secrets
+.dev.vars*
+.env
+.env.local
+.env.*.local
+
+# Generated
+node_modules/
+dist/
+.wrangler/
+/output/
+*.log
+*.tsbuildinfo
+
+# Original artwork; the site uses the converted files in site/public
+/Logo *.png
+/logo-*.png
+
+# The supplied original; the copy in use is server/src/game-rules.ts
+/game-rules.ts

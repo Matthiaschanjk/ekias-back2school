@@ -1,0 +1,51 @@
+[
+  {
+    "id": "XX01",
+    "category": "Example",
+    "text": "Name a colour of the rainbow",
+    "ignore": [
+      "colour",
+      "color"
+    ],
+    "tiers": {
+      "10": [
+        [
+          "Red"
+        ],
+        [
+          "Blue"
+        ]
+      ],
+      "15": [
+        [
+          "Green"
+        ],
+        [
+          "Yellow"
+        ]
+      ],
+      "30": [
+        [
+          "Orange"
+        ]
+      ],
+      "60": [
+        [
+          "Violet",
+          "purple"
+        ]
+      ],
+      "85": [
+        [
+          "Indigo"
+        ]
+      ],
+      "100": [
+        [
+          "Red-orange",
+          "vermilion"
+        ]
+      ]
+    }
+  }
+]
