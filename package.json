@@ -11,6 +11,8 @@
     "dev:site": "vite site",
     "build": "vite build site",
     "bots": "node --experimental-strip-types --no-warnings server/scripts/bots.ts",
+    "check:leaks": "node --experimental-strip-types --no-warnings server/scripts/check-leaks.ts",
+    "check:game": "node site/tools/check-game.mjs",
     "check:door": "node --experimental-strip-types --no-warnings server/scripts/check-door.ts",
     "deploy:server": "wrangler deploy"
   },

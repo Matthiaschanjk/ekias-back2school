@@ -1,0 +1,206 @@
+/** The game on a phone. Player decides what to show; this draws it. */
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { Mode } from "../../shared/board.ts";
+import { BUDDIES, NAME_MAX, GUESS_MAX, type Row } from "../../shared/protocol.ts";
+import { bottom, DEFAULTS, type Settings } from "../../shared/settings.ts";
+import { Art } from "./art.tsx";
+import { Bag, camera, inTheRoom, lookAt, Tape } from "./bag.tsx";
+import { Buddy, nameClass, Num, Squares, useLeft } from "./bits.tsx";
+import { Board, Counts, ModeSwitch } from "./board.tsx";
+import { Drop, TierLines } from "./drop.tsx";
+import { Link } from "./link.ts";
+import { Player, type Stage } from "./player.ts";
+import { Results, Sheet } from "./results.tsx";
+import { play as sound, soundOn, toggleSound } from "./sound.ts";
+import { applyTheme } from "./theme.ts";
+import { Podium } from "./podium.tsx";
+
+type At<K extends Stage["is"]> = Extract<Stage, { is: K }>;
+
+export function Play({ code }: { code: string }) {
+  const player = useMemo(() => new Player(code, (hello, hear) => new Link(code, hello, hear)), [code]);
+  const stage = player.stage.value, room = player.room.value, settings = room?.settings ?? DEFAULTS, me = player.me.value;
+  const got = player.got.value, depth = got.reduce((s, g) => s + g.pts, 0), max = bottom(settings.perRound);
+  const [tab, setTab] = useState<"play" | "board">("play"), [mode, setMode] = useState<Mode>("round"), [opened, setOpened] = useState<Row | null>(null);
+  const box = useRef<HTMLInputElement>(null), wide = useWide();
+  const line = (player.link as Link).state.value;
+  const inRound = stage.is === "question" || stage.is === "drop" || stage.is === "card";
+
+  useLayoutEffect(() => applyTheme(settings), [settings]);
+  useEffect(() => () => player.link.stop(), [player]);
+  useEffect(() => {
+    if (stage.is === "countdown") { // everyone is let into the bag as the last second runs out
+      setTab("play"); setMode("round"); setOpened(null);
+      const t = setTimeout(() => lookAt(0, 900), Math.max(0, stage.until - performance.now() - 900));
+      return () => clearTimeout(t);
+    }
+    if (inRound || stage.is === "results") { if (stage.is !== "drop") lookAt(depth, 500); }
+    else { lookAt(inTheRoom(), 900); if (stage.is === "podium") setMode("overall"); } // back up into the room
+  }, [stage.is, "i" in stage ? stage.i : -1]);
+  useEffect(() => { // the keyboard closing makes the page taller, and the rim belongs at the bottom of it
+    if (inRound || stage.is === "results" || stage.is === "countdown") return;
+    const settle = () => lookAt(inTheRoom());
+    window.visualViewport?.addEventListener("resize", settle);
+    return () => window.visualViewport?.removeEventListener("resize", settle);
+  }, [stage.is]);
+  useEffect(() => { if (stage.is === "question" && matchMedia("(pointer: fine)").matches) box.current?.focus(); if (stage.is === "drop") box.current?.blur(); if (stage.is === "card" && !stage.got.pts) sound("miss"); }, [stage]);
+
+  if (stage.is === "start" || stage.is === "door" || stage.is === "elsewhere" || (line === "lost" && !me))
+    return <div class="game"><section class="play"><Bag max={max} /><Outside stage={stage} lost={line === "lost"} retry={() => (player.link as Link).open()} here={() => player.playHere()} /></section></div>;
+
+  return (
+    <div class={"game at-" + stage.is}>
+      {stage.is !== "join" && <Tabs tab={tab} set={setTab} stage={stage} most={settings.seconds} />}
+      <section class={tab === "play" ? "play" : "play away"}>
+        <Bag max={max}>{(stage.is === "drop" || stage.is === "card") && <TierLines from={depth - stage.got.pts} reached={stage.got.pts} tiers={settings.tiers} />}</Bag>
+        {inRound && <Tape max={max} />}
+        {inRound && <Hud q={[...got.slice(0, stage.is === "question" ? got.length : stage.i + (stage.is === "card" ? 1 : 0)).map((g) => g.pts), ...(stage.is === "card" ? [] : [-1])]} i={stage.i} of={settings.perRound} />}
+        <main>
+          {stage.is === "join" && <Join player={player} note={stage.note} title={settings.title} />}
+          {stage.is === "lobby" && <Lobby player={player} me={me!.id} between={room?.phase === "closed"} />}
+          {stage.is === "countdown" && <Countdown until={stage.until} round={room!.round} />}
+          {stage.is === "question" && <Ask {...stage} />}
+          {stage.is === "card" && <Card stage={stage} settings={settings} last={stage.i === settings.perRound - 1 || room?.phase !== "open"} next={() => { box.current?.focus({ preventScroll: true }); player.next(); }} />}
+          {stage.is === "results" && <Results player={player} settings={settings} />}
+          {stage.is === "podium" && <Winners player={player} me={me!.id} />}
+        </main>
+        {stage.is === "drop" && <Drop key={stage.i} got={stage.got} from={depth - stage.got.pts} onLanded={() => player.landed()} />}
+        {inRound && <AnswerBar player={player} box={box} stage={stage} seconds={settings.seconds} />}
+      </section>
+      {(tab === "board" || wide) && stage.is !== "join" && <Side player={player} of={settings.perRound} mode={mode} setMode={setMode} onPick={room?.phase === "closed" || room?.phase === "podium" ? setOpened : undefined} />}
+      {opened && <Sheet player={player} row={opened} close={() => setOpened(null)} />}
+      {line !== "on" && <div class={line === "lost" ? "cut lost" : "cut"} role="alert">{line === "lost" ? <><p>Can't reach the game. Try switching to mobile data.</p><button type="button" class="go" onClick={() => (player.link as Link).open()}>Retry</button></> : <p>Reconnecting…</p>}</div>}
+      {player.notice.value && <p class="notice" role="status">{player.notice.value}</p>}
+    </div>
+  );
+}
+
+/** Drawn only while it can be seen: with 150 players it changes every second, and the drop needs the phone's full attention. */
+function Side({ player, of, mode, setMode, onPick }: { player: Player; of: number; mode: Mode; setMode: (m: Mode) => void; onPick?: (r: Row) => void }) {
+  const rows = [...player.rows.value.values()];
+  return <aside class="side" aria-label="Leaderboard"><Counts rows={rows} /><ModeSwitch mode={mode} set={setMode} /><Board rows={rows} of={of} mode={mode} me={player.me.value?.id} onPick={onPick} /></aside>;
+}
+const Winners = ({ player, me }: { player: Player; me: string }) => <Podium rows={[...player.rows.value.values()]} me={me} />;
+function useWide() {
+  const query = useMemo(() => matchMedia("(min-width: 900px)"), []), [wide, set] = useState(query.matches);
+  useEffect(() => { const see = () => set(query.matches); query.addEventListener("change", see); return () => query.removeEventListener("change", see); }, []);
+  return wide;
+}
+
+function Tabs({ tab, set, stage, most }: { tab: "play" | "board"; set: (t: "play" | "board") => void; stage: Stage; most: number }) {
+  const left = useLeft(stage.is === "question" ? stage.ends : 0), seconds = stage.is === "question" ? Math.ceil(left / 1000) : 0;
+  return (
+    <nav class="tabs" role="tablist">
+      <button type="button" role="tab" aria-selected={tab === "play"} onClick={() => set("play")}>Play{seconds > 0 && <span class={seconds <= 5 ? "secs hurry" : "secs"}><Num n={Math.min(seconds, most)} /></span>}</button>
+      <button type="button" role="tab" aria-selected={tab === "board"} onClick={() => set("board")}>Leaderboard</button>
+      <button type="button" class="sound" aria-pressed={soundOn.value} aria-label={soundOn.value ? "Turn sound off" : "Turn sound on"} onClick={toggleSound}>
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor" />{soundOn.value ? <path d="M16 8.500q3 3.500 0 7M18.500 6q5 6 0 12" /> : <path d="M16.500 9.500l5 5M21.500 9.500l-5 5" />}</svg>
+      </button>
+    </nav>
+  );
+}
+
+const Depth = () => <Num n={Math.max(0, Math.round(camera.value))} />;
+const Hud = ({ q, i, of }: { q: number[]; i: number; of: number }) => (
+  <div class="hud">
+    <p><b><Depth /></b><span>cm deep</span></p>
+    <div><Squares q={q} of={of} /><span>Question {i + 1} of {of}</span></div>
+    <p><b><Depth /></b><span>points</span></p>
+  </div>
+);
+
+function Outside({ stage, lost, retry, here }: { stage: Stage; lost: boolean; retry: () => void; here: () => void }) {
+  return (
+    <main><div class="panel center">
+      <img src={import.meta.env.BASE_URL + "logo.webp"} width="150" height="150" alt="EKIAS in EKEA" />
+      {lost ? <><p>Can't reach the game. Try switching to mobile data.</p><button type="button" class="go" onClick={retry}>Retry</button></>
+        : stage.is === "elsewhere" ? <><p>You're playing in another tab.</p><button type="button" class="go" onClick={here}>Play here instead</button></>
+        : stage.is === "door" ? <p>{stage.why === "full" ? "This room is full." : "This room isn't open yet. Keep this page open: it lets you in as soon as the host is ready."}</p>
+        : <p>Finding the room…</p>}
+    </div></main>
+  );
+}
+
+function Join({ player, note, title }: { player: Player; note?: string; title: string }) {
+  const [name, setName] = useState(player.name.value), [buddy, setBuddy] = useState(player.buddy.value);
+  return (
+    <form class="join" onSubmit={(e) => { e.preventDefault(); if (name.trim()) player.join(name.trim(), buddy); }}>
+      <img src={import.meta.env.BASE_URL + "logo.webp"} width="640" height="640" alt="" />
+      <h1 class="title">{title}</h1>
+      {note && <p class="note" role="status">{note}</p>}
+      <label class="field"><span>Your name</span><input value={name} onInput={(e) => setName(e.currentTarget.value)} maxLength={NAME_MAX} autocomplete="off" autocorrect="off" spellcheck={false} enterkeyhint="go" placeholder="Up to 16 letters" /></label>
+      <fieldset><legend>Your buddy</legend>
+        {BUDDIES.map((b, i) => <label key={b} class={buddy === i ? "chosen" : ""}><input type="radio" name="buddy" checked={buddy === i} onChange={() => setBuddy(i)} /><Buddy b={i} size={58} /><span>{b[0].toUpperCase() + b.slice(1)}</span></label>)}
+      </fieldset>
+      <button class="go big" disabled={!name.trim()}>Jump in</button>
+    </form>
+  );
+}
+
+const tilt = (id: string) => ((parseInt(id.slice(0, 4), 36) || 0) % 9) - 4;
+export function Stickers({ rows, me, slots }: { rows: Row[]; me?: string; slots: number }) {
+  // Each newcomer takes the next place, so the names that are already up never move.
+  const order = useRef<string[]>([]), here = new Map(rows.map((r) => [r.id, r])), mine = me ? here.get(me) : undefined, first = mine ? 1 : 0;
+  for (const r of rows) if (r.id !== me && !order.current.includes(r.id)) order.current.push(r.id);
+  const places: (Row | undefined)[] = Array(slots).fill(undefined);
+  places[0] = mine; // your own never makes way
+  order.current.forEach((id, i) => { const r = here.get(id); if (r) places[first + (i % (slots - first))] = r; });
+  return <ul class="stickers">{places.map((r, i) => <li key={i}>{r && <span key={r.id} class={r.id === me ? "sticker mine" : "sticker"} style={{ "--tilt": tilt(r.id) + "deg" }}><Buddy b={r.b} size={28} /><span class={nameClass(r.n)}>{r.n}</span></span>}</li>)}</ul>;
+}
+function Lobby({ player, me, between }: { player: Player; me: string; between: boolean }) {
+  const rows = [...player.rows.value.values()], mine = rows.find((r) => r.id === me);
+  return (
+    <div class="lobby">
+      <h1>{mine?.n ?? ""}, you're in</h1>
+      <p class="count"><b><Num n={rows.length} /></b> in the room</p>
+      <Stickers rows={rows} me={me} slots={innerWidth < 900 ? 12 : 27} />
+      <p class="wait">{between ? "Waiting for the next round" : "Waiting for the host"}</p>
+    </div>
+  );
+}
+
+function Countdown({ until, round }: { until: number; round: number }) {
+  const n = Math.min(3, Math.ceil(useLeft(until) / 1000));
+  useEffect(() => { if (n) sound("tick"); }, [n]);
+  return <div class="countdown" role="timer"><p>Round {round}</p><b key={n}>{n || "Go"}</b></div>;
+}
+
+const Ask = ({ category, text }: At<"question">) => <article class="ask"><p class="category">{category}</p><h1 aria-live="polite">{text}</h1><p class="tip">Rarer answers go deeper</p></article>;
+
+/** Stays on the page for the whole round. Tapping Next can then open the keyboard at once, which iPhones only allow during a tap. */
+function AnswerBar({ player, box, stage, seconds }: { player: Player; box: { current: HTMLInputElement | null }; stage: At<"question" | "drop" | "card">; seconds: number }) {
+  const on = stage.is === "question", reply = player.reply.value;
+  const left = useLeft(on ? stage.ends : 0), read = on ? Math.max(0, stage.opens - performance.now()) : 0, shown = Math.min(seconds, Math.ceil(left / 1000));
+  const total = seconds * 1000, timing = on ? { animationDuration: total + "ms", animationDelay: `${stage.ends - total - performance.now()}ms` } : undefined;
+  const hurry = on && !read && shown <= 5;
+  useEffect(() => { if (hurry && shown) sound("tick"); }, [hurry, shown]);
+  return (
+    <form class={on ? "bar" : "bar idle"} aria-hidden={!on} onSubmit={(e) => { e.preventDefault(); player.guess(); box.current?.focus(); }}>
+      {reply && <p class={"reply " + reply.is} role="status" key={reply.is + ("text" in reply ? reply.text : "")}>
+        {reply.is === "hint" ? <>Did you mean <b>{reply.text}</b>? Send again to confirm.</> : reply.is === "no" ? "Not on our list. Try again." : "Got it. Dropping it as soon as the clock starts."}
+      </p>}
+      <div class={hurry ? "drain hurry" : "drain"} key={on ? "d" + stage.i : "d"}><i style={timing} /></div>
+      <div class={hurry ? "ring hurry" : "ring"} key={on ? "r" + stage.i : "r"} role="timer" aria-label={`${shown} seconds left`}>
+        <svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="18" /><circle cx="22" cy="22" r="18" class="run" style={timing} pathLength={100} /></svg><b><Num n={on && left <= 0 ? 0 : shown} /></b>
+      </div>
+      <input ref={box} value={player.draft.value} onInput={(e) => { player.draft.value = e.currentTarget.value; if (player.reply.value) player.reply.value = null; }} maxLength={GUESS_MAX} tabIndex={on ? 0 : -1}
+        aria-label="Your answer" placeholder={on && left <= 0 ? "Time's up" : "Your answer"} autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck={false} enterkeyhint="send" />
+      <button class="go" tabIndex={on ? 0 : -1} disabled={on && left <= 0} onMouseDown={(e) => e.preventDefault() /* keeps the keyboard open */}>Drop it</button>
+    </form>
+  );
+}
+
+const plain = (s: string) => s.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/^(a|an|the|my|some) /, "").replace(/[^\p{L}\p{N}+#]/gu, "").replace(/s$/, "");
+function Card({ stage: { got, leaves }, settings, last, next }: { stage: At<"drop" | "card">; settings: Settings; last: boolean; next: () => void }) {
+  const tier = settings.tiers[got.pts], button = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (matchMedia("(pointer: fine)").matches) button.current?.focus({ preventScroll: true }); }, []);
+  return (
+    <article class="result" style={{ "--tier": `var(--t${got.pts})` }}>
+      <span class="medal"><Art id={"t" + got.pts} size={76} /></span>
+      <h1>{tier.name}</h1>
+      {got.pts > 0 && <><p class="said">“{got.typed}”</p>{plain(got.typed) !== plain(got.name) && <p class="as">Counts as {got.name}</p>}<p class="gain">+{got.pts} points, {got.pts} cm deeper</p></>}
+      <p class="quip">{tier.line}</p>
+      <button type="button" class="go big" ref={button} onClick={next} style={{ "--for": Math.max(0, leaves - performance.now()) + "ms" }}><i class="fill" /><span>{last ? "See my results" : "Next"}</span></button>
+    </article>
+  );
+}

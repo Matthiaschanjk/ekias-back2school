@@ -211,6 +211,12 @@ describe("rejected answers", () => {
     expect(room.game.desk().rejects).toEqual(before);
     expect(before).toHaveLength(24);
   });
+  test("only the 300 most typed are sent to the host page, with a count of all of them", () => {
+    const late = crowd(20); room.pass(3_000);
+    for (const [i, p] of late.entries()) for (let j = 0; j < 17; j++) room.game.guess(p, 0, `x${i}y${j}z`);
+    room.game.guess(a, 0, "x3y3z");
+    expect(room.game.desk()).toMatchObject({ rejected: 340, rejects: { length: 300, 0: { text: "x3y3z", people: 2 } } });
+  });
   test("one can be dismissed", () => {
     room.game.guess(a, 0, "rubbish"); room.game.dismiss(1, id, "rubbish");
     expect(room.game.desk().rejects).toEqual([]);

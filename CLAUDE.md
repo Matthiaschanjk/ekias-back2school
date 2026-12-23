@@ -18,7 +18,7 @@ Read it before changing how the game plays, scores or looks.
 
 - The repo is `ekias-back2school`, renamed from `eblockkrillion`. Don't use Krillion's name, art or text anywhere.
 - Tests that contain real questions and answers live in `server/test/private/`, which git ignores. Committed tests use the sample question only.
-- Rooms are created with `locationHint: "apac-se"` (South-East Asia), not the brief's `apac`.
+- Rooms are created with `locationHint: "apac-se"`, the region around Singapore, not the brief's `apac`.
 - While a phone is disconnected, the clock of its current question keeps running, but no new question starts until it is back.
 - `server/src/game-rules.ts` is supplied, tested code. Use it as it is.
 

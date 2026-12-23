@@ -91,6 +91,7 @@ export class Game {
     return this.#me(p);
   }
   #me = ({ id, token, name, buddy }: Player): Me => ({ id, token, name, buddy });
+  has(id: string) { return this.#players.has(id); }
   who(token: string): Me | null {
     for (const p of this.#players.values()) if (p.token === token) return this.#me(p);
     return null;
@@ -350,7 +351,7 @@ export class Game {
     const on = this.#drawable(), used = new Set(this.#meta.used);
     const rejects = [...this.#rejects.values()].map((r) => ({ round: r.round, id: r.id, question: this.#rounds[r.round - 1]?.qs.find((q) => q.id === r.id)?.text ?? "", text: r.text, people: r.by.length }));
     return { next: this.#meta.next.length, total: on.length, unused: on.filter((q) => !used.has(q.id)).length, joined: this.#players.size, online: this.#online.size, settings: this.#meta.settings,
-      rejects: rejects.sort((a, b) => b.round - a.round || b.people - a.people || (a.text < b.text ? -1 : 1)) };
+      rejected: rejects.length, rejects: rejects.sort((a, b) => b.round - a.round || b.people - a.people || (a.text < b.text ? -1 : 1)).slice(0, 300) };
   }
   rename(id: string, name: string): Outcome {
     const p = this.#players.get(id), wanted = cut(visible(name), NAME_MAX);

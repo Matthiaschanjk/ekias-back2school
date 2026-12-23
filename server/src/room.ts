@@ -140,7 +140,7 @@ export class Room extends DurableObject<Env> {
         return this.#send(ws, { t: "hi", room: game.info(), got: [], rows: [] }); // someone who hasn't typed a name yet
       }
       case "join": {
-        if (seat.as !== "new" || typeof msg.name !== "string") return;
+        if (seat.as === "host" || seat.as === "screen" || (seat.id && game.has(seat.id)) || typeof msg.name !== "string") return;
         const me = game.join(msg.name, Number(msg.buddy));
         return "error" in me ? this.#send(ws, { t: "closed-door", why: me.error.includes("full") ? "full" : "name" }) : this.#seatPlayer(ws, me.id);
       }

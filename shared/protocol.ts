@@ -39,7 +39,7 @@ export type RecapItem = Got & { category: string; text: string; same?: number };
 export type DrawnQuestion = { id: string; category: string; text: string; pinned: boolean; used: boolean };
 export type BankLine = { id: string; category: string; text: string; on: boolean; pinned: boolean; used: boolean; answers: number };
 export type Reject = { round: number; id: string; question: string; text: string; people: number };
-export type HostDesk = { next: number; total: number; unused: number; joined: number; online: number; rejects: Reject[]; settings: Settings; /** database rows written since the server last started; the free plan allows 100,000 a day */ written?: number };
+export type HostDesk = { next: number; total: number; unused: number; joined: number; online: number; rejects: Reject[]; /** how many are waiting; rejects holds the first 300 */ rejected: number; settings: Settings; /** database rows written since the server last started; the free plan allows 100,000 a day */ written?: number };
 export type ResultLine = { name: string; buddy: string; total: number; ms: number; rounds: (Got[] | null)[] };
 
 export type HostAction =
