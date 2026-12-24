@@ -111,6 +111,12 @@ const DRAWINGS: Record<string, [box: string, drawing: () => JSX.Element]> = {
       <path d="M31 27h18" stroke="#8697AA" stroke-width="5" stroke-linecap="round" />
       <path d="M31 46h38M31 60h38M31 74h38" stroke="#8697AA" stroke-width="4" stroke-linecap="round" stroke-dasharray="1 9" />
     </>)],
+  padlock: ["0 0 100 100", () => (
+    <>
+      <path d="M29 50V33a21 21 0 0 1 42 0v17" fill="none" {...line} stroke-width="19" /><path d="M29 50V33a21 21 0 0 1 42 0v17" fill="none" stroke="#C5D3E0" stroke-width="9" />
+      <rect x="14" y="44" width="72" height="50" rx="11" fill={YELLOW} {...line} /><path d="M23 56v26" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".7" />
+      <path d="M50 60a7.500 7.500 0 0 1 4 13.800l2.500 9.200h-13l2.500-9.200a7.500 7.500 0 0 1 4-13.800z" fill={INK} />
+    </>)],
   sparkle: ["0 0 100 100", () => <path d="M50 4Q54 46 96 50Q54 54 50 96Q46 54 4 50Q46 46 50 4Z" fill="currentColor" />],
 };
 

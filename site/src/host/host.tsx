@@ -1,12 +1,14 @@
 /** The host page: sign in, run the game, edit the questions, change the settings. */
-import { useEffect, useLayoutEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { compareRows, totalScore } from "../../../shared/board.ts";
-import type { DrawnQuestion, Reject, ResultLine, Row } from "../../../shared/protocol.ts";
+import type { Best, DrawnQuestion, Reject, ResultLine, Row } from "../../../shared/protocol.ts";
 import type { BankQuestion } from "../../../shared/bank-csv.ts";
 import { DEFAULTS } from "../../../shared/settings.ts";
 import { Art } from "../art.tsx";
+import { stayAwake } from "../awake.ts";
 import { Buddy, plural, Squares } from "../bits.tsx";
 import { joinLink } from "../qr.tsx";
+import { story } from "../story.ts";
 import { applyTheme } from "../theme.ts";
 import { Desk, savedPass } from "./desk.ts";
 import { download, Sure, today } from "./parts.tsx";
@@ -60,18 +62,32 @@ function Office({ desk }: { desk: Desk }) {
 function Run({ desk }: { desk: Desk }) {
   const room = desk.watch.room.value!, rows = desk.watch.rows.value, d = desk.desk.value!, phase = room.phase, running = phase === "countdown" || phase === "open";
   const finished = rows.filter((r) => r.f).length, playing = rows.filter((r) => !r.f && r.q.length).length;
+  const answers = phase === "closed" ? desk.watch.best.value : [], at = room.reveal ?? -1, showing = answers[at], quiet = useRef(0);
+  /** These buttons move when the page changes. A second tap in the same place mustn't press the one that is there now. */
+  const once = (what: () => unknown) => () => { if (performance.now() < quiet.current) return; quiet.current = performance.now() + 600; void what(); };
+  useEffect(() => stayAwake(), [phase, at]);
   return (
     <main class="run">
       <section class="card control">
         <h2>{phase === "lobby" ? "The lobby is open" : phase === "podium" ? "The podium is showing" : running ? `Round ${room.round} is running` : `Round ${room.round} is over`}</h2>
         <p>{running ? <><b>{playing}</b> playing, <b>{finished}</b> finished, <b>{d.online}</b> of {d.joined} connected</> : <><b>{d.joined}</b> joined, <b>{d.online}</b> connected right now</>}</p>
         {running ? <Sure class="large" ask="End it for everyone?" onYes={() => void desk.do({ do: "end" })}>End round</Sure>
-          : <button type="button" class="btn main large" disabled={!d.next} onClick={() => void desk.do({ do: "start" })}>{phase === "lobby" ? "Start round" : "Next round"}</button>}
+          : <div class="steps">
+            {showing ? <Showing item={showing} at={at} of={answers.length} go={(i) => once(() => desk.do({ do: "reveal", i }))} />
+              : answers.some((x) => x.of !== 0) && <button type="button" class="btn blue large" onClick={once(() => desk.do({ do: "reveal", i: 0 }))}>Reveal the answers</button>}
+            <button type="button" class={showing ? "btn" : "btn main large"} disabled={!d.next} onClick={once(() => desk.do({ do: "start" }))}>{phase === "lobby" ? "Start round" : "Next round"}</button>
+          </div>}
         <div class="row">
           {phase === "closed" && <button type="button" class="btn" onClick={() => void desk.do({ do: "podium" })}>Show the podium</button>}
           {!running && <Sure ask="Clear all players and scores?" onYes={() => void desk.do({ do: "new-game" }, "New game. Everyone is back at the start.")}>New game</Sure>}
           <button type="button" class="btn" disabled={!room.round} onClick={async () => { const r = await desk.do<ResultLine[]>({ do: "results" }); if (r) download(`ekias-results-${today()}.csv`, resultsFile(r.data)); }}>Download results</button>
         </div>
+        <div class="row">
+          <button type="button" class={room.locked ? "btn on" : "btn"} onClick={() => void desk.do({ do: "lock", on: !room.locked })}>{room.locked ? "Unlock the room" : "Lock the room"}</button>
+          <button type="button" class={room.veiled ? "btn on" : "btn"} onClick={() => void desk.do({ do: "veil", on: !room.veiled })}>{room.veiled ? "Show names on the projector" : "Hide names on the projector"}</button>
+        </div>
+        {room.locked && <p class="note">The room is locked. Nobody new can join, but everyone who is in can still come back.</p>}
+        {room.veiled && <p class="note">The projector shows no names. The phones still do.</p>}
       </section>
       <NextRound desk={desk} />
       <Rejects desk={desk} />
@@ -79,6 +95,22 @@ function Run({ desk }: { desk: Desk }) {
     </main>
   );
 }
+
+/** What the projector is showing, for the host to read out, and the way on. */
+const Showing = ({ item, at, of, go }: { item: Best; at: number; of: number; go: (i: number) => () => void }) => (
+  <div class="showing">
+    <p><small>On the projector: question {at + 1} of {of}</small><b>{item.text}</b></p>
+    <ul>
+      {Object.values(story(item)).map((tag) => tag && <li key={tag.title}>{tag.title}: <b>{tag.name}</b> for {tag.pts}, {tag.note}</li>)}
+      {item.deep && item.blank > 0 && <li>{item.blank} had no answer</li>}
+    </ul>
+    <div class="row">
+      <button type="button" class="btn main" onClick={go(at + 1 < of ? at + 1 : -1)}>{at + 1 < of ? "Next question" : "Finish"}</button>
+      <button type="button" class="btn" disabled={!at} onClick={go(at - 1)}>Back</button>
+      {at + 1 < of && <button type="button" class="btn" onClick={go(-1)}>Stop</button>}
+    </div>
+  </div>
+);
 
 function NextRound({ desk }: { desk: Desk }) {
   const [shown, show] = useState(false), [list, setList] = useState<DrawnQuestion[]>([]), d = desk.desk.value!;

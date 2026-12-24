@@ -1,12 +1,13 @@
 /** Everything one phone knows, and which screen it should be on. No page elements here, so it can be tested without a browser. */
 import { signal } from "@preact/signals";
 import { placeOf } from "../../shared/board.ts";
-import type { Best, Got, Me, RoomInfo, Row, ToClient, ToServer } from "../../shared/protocol.ts";
+import { BUDDIES } from "../../shared/protocol.ts";
+import type { Best, Got, Me, RoomInfo, Row, Team, ToClient, ToServer } from "../../shared/protocol.ts";
 import type { Link } from "./link.ts";
 
 export type Stage =
   | { is: "start" } // nothing heard from the server yet
-  | { is: "door"; why: "no-room" | "full" }
+  | { is: "door"; why: "no-room" | "full" | "locked" }
   | { is: "join"; note?: string }
   | { is: "lobby" }
   | { is: "countdown"; until: number }
@@ -25,6 +26,8 @@ const keep = {
   get: (key: string) => { try { return localStorage.getItem("ekias:" + key) ?? ""; } catch { return ""; } },
   set: (key: string, value: string) => { try { if (value) localStorage.setItem("ekias:" + key, value); else localStorage.removeItem("ekias:" + key); } catch { /* fine */ } },
 };
+/** The buddy from last time. A new phone gets any of them, or nearly everyone would be on the first one's team. */
+const buddyFrom = (kept: string) => (kept && BUDDIES[Number(kept)] ? Number(kept) : Math.floor(Math.random() * BUDDIES.length));
 
 export class Player {
   readonly room = signal<RoomInfo | null>(null);
@@ -35,8 +38,10 @@ export class Player {
   readonly recap = signal<Recap | null>(null);
   /** The rarest and most common answers of the round that has just closed. */
   readonly best = signal<Best[]>([]);
+  /** The team scores after that round, the leader first. */
+  readonly teams = signal<Team[]>([]);
   readonly name = signal(keep.get("name"));
-  readonly buddy = signal(Number(keep.get("buddy")) || 0);
+  readonly buddy = signal(buddyFrom(keep.get("buddy")));
   /** What is in the answer box, and what the server said about the last guess. */
   readonly draft = signal("");
   readonly reply = signal<{ is: "hint" | "no"; text: string } | { is: "held" } | null>(null);
@@ -121,9 +126,9 @@ export class Player {
         else this.#go({ is: "door", why: msg.why });
         return;
       case "hi": {
-        this.room.value = msg.room; this.got.value = msg.got; this.rows.value = new Map(msg.rows.map((r) => [r.id, r])); this.best.value = msg.best ?? [];
+        this.room.value = msg.room; this.got.value = msg.got; this.rows.value = new Map(msg.rows.map((r) => [r.id, r])); this.best.value = msg.best ?? []; this.teams.value = msg.teams ?? [];
         this.me.value = msg.me ?? null; keep.set("token:" + this.code, msg.me?.token ?? "");
-        if (!msg.me) return this.#go({ is: "join", note: s.is === "join" ? s.note : undefined });
+        if (!msg.me) return this.#go(msg.room.locked ? { is: "door", why: "locked" } : { is: "join", note: s.is === "join" ? s.note : undefined });
         const { phase, wait } = msg.room;
         if (phase === "countdown") return this.#go({ is: "countdown", until: now() + wait });
         if (phase === "podium") return this.#go({ is: "podium" });
@@ -134,8 +139,8 @@ export class Player {
       case "room": {
         const before = this.room.value?.phase;
         this.room.value = msg.room;
-        if (!this.me.value) { if (s.is === "door") this.#go({ is: "join" }); return; } // the host has just opened the room
-        if (msg.room.phase === "countdown") { this.got.value = []; this.recap.value = null; this.best.value = []; this.#go({ is: "countdown", until: now() + msg.room.wait }); }
+        if (!this.me.value) { if (s.is === "door") this.#go(msg.room.locked ? { is: "door", why: "locked" } : { is: "join" }); return; } // the host has just opened or unlocked the room
+        if (msg.room.phase === "countdown") { this.got.value = []; this.recap.value = null; this.best.value = []; this.teams.value = []; this.#go({ is: "countdown", until: now() + msg.room.wait }); }
         if (msg.room.phase === "podium") this.#go({ is: "podium" });
         if (msg.room.phase === "closed" && before === "countdown") this.#go({ is: "lobby" });
         if (msg.room.phase === "closed" && s.is === "card" && this.waiting.value) this.next(); // there is no next question any more
@@ -169,7 +174,7 @@ export class Player {
         if (s.is !== "drop" && s.is !== "card" && s.is !== "podium") this.#go({ is: "results" });
         return;
       case "best":
-        this.best.value = msg.items;
+        this.best.value = msg.items; this.teams.value = msg.teams ?? [];
         return;
       case "credit":
         if (msg.round === this.room.value?.round) this.got.value = this.got.value.map((g, i) => (i === msg.i ? msg.got : g));
@@ -187,7 +192,8 @@ export class Player {
         return this.tell(`The host changed your name to ${msg.name}`);
       case "bye":
         if (msg.why === "elsewhere") { this.link.stop(); return this.#go({ is: "elsewhere" }); }
-        this.me.value = null; keep.set("token:" + this.code, ""); this.got.value = []; this.recap.value = null; this.rows.value = new Map();
+        this.me.value = null; keep.set("token:" + this.code, ""); this.got.value = []; this.recap.value = null; this.rows.value = new Map(); this.teams.value = [];
+        if (msg.why === "removed" && this.room.value?.locked) return this.#go({ is: "door", why: "locked" });
         return this.#go({ is: "join", note: msg.why === "removed" ? "The host took you out of the game. Pick another name to come back in." : "The host started a new game. Tap the button to join it." });
       case "answers": case "player":
         this.#asked.get(msg.n)?.(msg); this.#asked.delete(msg.n);

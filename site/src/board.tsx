@@ -2,14 +2,14 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { compareRows, scoreIn, type Mode } from "../../shared/board.ts";
 import type { Row } from "../../shared/protocol.ts";
-import { Buddy, nameClass, Num, Squares } from "./bits.tsx";
+import { Buddy, Name, Num, Squares } from "./bits.tsx";
 
 type Props = { rows: Row[]; of: number; mode: Mode; me?: string; first?: number; onPick?: (row: Row) => void };
 const ROW = 58; // pixels, on phones; the projector sets its own in CSS
 
 const Line = ({ row, rank, of, mode, mine, onPick }: { row: Row; rank: number; of: number; mode: Mode; mine: boolean; onPick?: (row: Row) => void }) => {
   const score = scoreIn(mode, row), look = `line${mine ? " mine" : ""}${rank === 1 && score ? " first" : ""}`;
-  const inside = <><b class="rank">{rank}</b><Buddy b={row.b} /><span class="who"><span class={nameClass(row.n)}>{row.n}</span><Squares q={row.q} of={of} /></span><b class="points" key={score}><Num n={score} /></b></>;
+  const inside = <><b class="rank">{rank}</b><Buddy b={row.b} /><span class="who"><Name n={row.n} /><Squares q={row.q} of={of} /></span><b class="points" key={score}><Num n={score} /></b></>;
   return onPick ? <button type="button" class={look} onClick={() => onPick(row)}>{inside}</button> : <div class={look}>{inside}</div>;
 };
 

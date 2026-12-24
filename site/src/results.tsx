@@ -2,12 +2,13 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { betterThan, compareRows, placeOf, roundScore } from "../../shared/board.ts";
-import type { Best, Got, RecapItem, Row } from "../../shared/protocol.ts";
+import type { Best, Got, RecapItem, Row, Team } from "../../shared/protocol.ts";
 import { bands, bottom, type Settings } from "../../shared/settings.ts";
 import { Art } from "./art.tsx";
-import { Num, place, plural } from "./bits.tsx";
+import { Buddy, Num, place, plural, teamName } from "./bits.tsx";
 import { Curve } from "./curve.tsx";
 import type { Player } from "./player.ts";
+import { whoWent } from "./story.ts";
 import { calm } from "./theme.ts";
 
 const EMOJI: Record<number, string> = { 0: "⬛", 10: "⬜", 15: "🟧", 30: "🟦", 60: "🟩", 85: "🟪", 100: "🟨" };
@@ -58,6 +59,8 @@ export function Results({ player, settings }: { player: Player; settings: Settin
         <ol class="bands">{bands(max).reverse().map((b) => <li key={b.name} class={mine >= b.from && mine <= b.to ? "mine" : ""} aria-current={mine >= b.from && mine <= b.to ? "true" : undefined}><span>{b.name}</span><b>{b.to === max ? `${b.from} and up` : `${b.from} to ${b.to}`}</b></li>)}</ol>
       </section>
 
+      <Teams teams={player.teams.value} rows={rows} mine={player.me.value?.buddy} round={round} />
+
       <section class="panel"><h2>The questions</h2>
         <p class="soft">{open ? "The accepted answers unlock when the round is over." : "Tap a question to see every accepted answer."}</p>
         <ol class="recap">{recap?.items.map((x, i) => <li key={i}><button type="button" disabled={open} onClick={() => show(i)}><Said item={x} settings={settings} best={open ? undefined : best[i]} />{open && <Lock />}</button></li>)}</ol>
@@ -72,11 +75,21 @@ export function Results({ player, settings }: { player: Player; settings: Settin
 
 const Lock = () => <svg class="lock" viewBox="0 0 24 24" width="20" height="20" role="img" aria-label="Locked"><path d="M7 11V8a5 5 0 0 1 10 0v3" fill="none" stroke="currentColor" stroke-width="2.500" /><rect x="5" y="11" width="14" height="10" rx="2.500" fill="currentColor" /></svg>;
 
+/** The teams, the leader first. Until the round is over they stand in line without a score, so the page doesn't jump when the scores arrive. */
+function Teams({ teams, rows, mine, round }: { teams: Team[]; rows: Row[]; mine?: number; round: number }) {
+  const list: { b: number; total?: number }[] = teams.length ? teams : [...new Set(rows.map((r) => r.b))].sort().map((b) => ({ b }));
+  return (
+    <section class="panel"><h2>Teams</h2>
+      <ol class="bands teamlist">{list.map(({ b, total }, i) => <li key={b} class={b === mine ? "mine" : ""} aria-current={b === mine ? "true" : undefined}><i>{total === undefined ? "" : i + 1}</i><Buddy b={b} size={34} /><span>{teamName(b)}{b === mine && ", your team"}</span><b>{total ?? "–"}</b></li>)}</ol>
+      <p class="soft">{teams.length ? `Points per player on average${round > 1 ? ", all rounds added up" : ""}.` : "The team scores come when the round is over."}</p>
+    </section>
+  );
+}
+
 /** Who went deepest on a question. */
 function Deepest({ deep, mine }: { deep: NonNullable<Best["deep"]>; mine: number }) {
   if (mine >= deep.pts) return <small class="record">Nobody went deeper</small>;
-  const more = deep.n - deep.who.length;
-  return <small class="record">Deepest: <b>{deep.name}</b> for {deep.pts}, by {names.format(more > 0 ? [...deep.who, plural(more, "other")] : deep.who)}</small>;
+  return <small class="record">Deepest: <b>{deep.name}</b> for {deep.pts}, by {whoWent(deep)}</small>;
 }
 /** One question with what someone answered. best: what the whole room made of it. */
 export function Said({ item: x, settings, best }: { item: RecapItem; settings: Settings; best?: Best }) {

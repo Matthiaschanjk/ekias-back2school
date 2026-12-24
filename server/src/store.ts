@@ -18,7 +18,7 @@ export type Rejected = { round: number; id: string; text: string; by: [player: s
 /** A question without its answers: all the draw and the host's list need. */
 export type Line = { id: string; category: string; text: string; on: boolean; answers: number };
 
-export type Meta = { code: string; phase: Phase; settings: Settings; used: string[]; next: string[]; pins: string[]; lastUsed: number; joins: number };
+export type Meta = { code: string; phase: Phase; settings: Settings; used: string[]; next: string[]; pins: string[]; lastUsed: number; joins: number; locked: boolean; veiled: boolean; reveal: number };
 export type Save = { meta: Meta; bank: Line[]; players: Player[]; plays: { round: number; player: string; play: Play }[]; rounds: Round[]; rejects: Rejected[] };
 
 export interface Store {
@@ -36,7 +36,7 @@ export interface Store {
 }
 
 export const emptySave = (): Omit<Save, "bank"> => ({
-  meta: { code: "", phase: "lobby", settings: DEFAULTS, used: [], next: [], pins: [], lastUsed: 0, joins: 0 },
+  meta: { code: "", phase: "lobby", settings: DEFAULTS, used: [], next: [], pins: [], lastUsed: 0, joins: 0, locked: false, veiled: false, reveal: -1 },
   players: [], plays: [], rounds: [], rejects: [],
 });
 

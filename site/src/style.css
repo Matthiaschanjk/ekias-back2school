@@ -100,7 +100,7 @@ main { flex: 1; min-height: 0; position: relative; display: flex; flex-direction
 /* ---------------------------------------------------------------- join and lobby */
 
 .panel { background: var(--deep); border: var(--outline); border-radius: 20px; padding: 16px; }
-.center { margin: auto; text-align: center; display: grid; gap: 14px; justify-items: center; max-width: 320px; }
+.center { margin: auto; text-align: center; display: grid; gap: 14px; justify-items: center; max-width: min(320px, 100% - 24px); }
 .join { margin: auto; width: min(100% - 32px, 380px); display: grid; justify-items: center; gap: 13px; color: var(--navy); padding: 6px 0 40px; max-height: 100%; }
 .join img { width: min(56vw, 30vh, 300px); height: auto; margin-bottom: -2px; }
 .title { font-size: 21px; line-height: 1.1; text-align: center; text-wrap: balance; }
@@ -269,6 +269,7 @@ input::placeholder { color: #5f7388; font-weight: 700; opacity: 1; }
 .lines b { font-size: 14px; margin-top: 1px; } .lines u { width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--t0); margin-top: 5px; }
 @keyframes lower { from { transform: translateY(-100%); } } .lines.waiting > span { animation-play-state: paused; } .lines.many b { display: none; }
 .bands { display: grid; gap: 5px; } .bands li { display: flex; justify-content: space-between; padding: 6px 12px; border-radius: 11px; background: rgb(255 255 255 / .08); } .bands .mine { background: var(--yellow); color: var(--navy); font-weight: 900; } .bands b { font-weight: inherit; }
+.teamlist li { align-items: center; gap: 10px; } .teamlist i { width: 1em; font-style: normal; } .teamlist span:not(.buddy) { flex: 1; } .teamlist b { font: 400 21px "Lilita One"; } .teamlist + .soft { margin-top: 8px; }
 .recap { display: grid; gap: 6px; margin-top: 8px; } .recap button { width: 100%; text-align: left; display: flex; align-items: center; gap: 6px; border-radius: 13px; background: rgb(255 255 255 / .08); padding: 8px 11px; } .recap button:disabled { cursor: default; }
 .said-line { flex: 1; min-width: 0; display: flex; align-items: center; gap: 11px; } .said-line > span { flex: 1; min-width: 0; display: grid; } .said-line b { font-weight: 800; font-size: 17px; overflow-wrap: anywhere; } .said-line small { font-size: 14px; color: rgb(255 255 255 / .82); line-height: 1.25; } .said-line .record { color: var(--yellow); margin-top: 3px; } .record b { font-size: inherit; } .said-line em { font: 400 22px "Lilita One"; }
 .lock { opacity: .7; flex: none; }
@@ -295,7 +296,7 @@ input::placeholder { color: #5f7388; font-weight: 700; opacity: 1; }
 
 .podium { flex: 1; min-height: 0; overflow: hidden; padding: 18px 14px 0; text-align: center; position: relative; display: flex; flex-direction: column; color: var(--navy); }
 .podium h1 { font-size: 38px; padding-top: 14px; animation: fade .4s .6s backwards; } /* once the view is back up in the room */
-.podium .own { margin-top: 6px; animation: fade .4s 2.7s backwards; }
+.podium .own { margin-top: 6px; animation: fade .4s 2.7s backwards; } .podium .winners { margin-top: 3px; font-weight: 900; text-wrap: balance; animation: fade .4s 3.4s backwards; }
 .podium ol { flex: 1; min-height: 0; container-type: size; position: relative; z-index: 1; margin-top: 10px; display: flex; align-items: end; justify-content: center; gap: 8px; }
 /* Third comes up during the drum roll, second with the fanfare, and the winner lands on the last chord. */
 .place { flex: 1; min-width: 0; max-width: 170px; display: grid; justify-items: center; gap: 6px; animation: up .7s var(--ease-out) var(--turn) backwards; } .p3 { --turn: .7s; } .p2 { --turn: 1.3s; } .p1 { --turn: 2s; }

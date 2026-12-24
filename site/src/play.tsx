@@ -5,8 +5,9 @@ import type { Mode } from "../../shared/board.ts";
 import { BUDDIES, NAME_MAX, GUESS_MAX, TIME, type Row } from "../../shared/protocol.ts";
 import { bottom, DEFAULTS, type Settings } from "../../shared/settings.ts";
 import { Art } from "./art.tsx";
+import { awake, stayAwake } from "./awake.ts";
 import { Bag, camera, inTheRoom, lookAt, Tape } from "./bag.tsx";
-import { Buddy, nameClass, Num, place, plural, Squares, useLeft } from "./bits.tsx";
+import { Buddy, Name, Num, place, plural, Squares, teamName, useLeft } from "./bits.tsx";
 import { Board, Counts, ModeSwitch } from "./board.tsx";
 import { buzz } from "./buzz.ts";
 import { Drop, TierLines } from "./drop.tsx";
@@ -49,6 +50,7 @@ export function Play({ code }: { code: string }) {
   useEffect(() => { if (stage.is === "question" && matchMedia("(pointer: fine)").matches) box.current?.focus(); if (stage.is === "drop") box.current?.blur(); }, [stage]);
   // What you hear follows what you see. Coming back to the same question after a dropped connection is silent.
   const heard = useRef(""), now = stage.is + ("i" in stage ? stage.i : "");
+  useEffect(() => stayAwake(), [now]);
   useEffect(() => {
     if (heard.current === now) return;
     const first = !heard.current; heard.current = now;
@@ -98,7 +100,7 @@ function Side({ player, of, mode, setMode, onPick }: { player: Player; of: numbe
   const rows = [...player.rows.value.values()];
   return <aside class="side" aria-label="Leaderboard"><Counts rows={rows} over={player.room.value?.phase === "closed" || player.room.value?.phase === "podium"} /><ModeSwitch mode={mode} set={setMode} /><Board rows={rows} of={of} mode={mode} me={player.me.value?.id} onPick={onPick} /></aside>;
 }
-const Winners = ({ player, me }: { player: Player; me: string }) => <Podium rows={[...player.rows.value.values()]} me={me} />;
+const Winners = ({ player, me }: { player: Player; me: string }) => <Podium rows={[...player.rows.value.values()]} me={me} team={player.teams.value.length > 1 ? player.teams.value[0] : undefined} />;
 function useWide() {
   const query = useMemo(() => matchMedia("(min-width: 900px) and (min-height: 500px)"), []), [wide, set] = useState(query.matches);
   useEffect(() => { const see = () => set(query.matches); query.addEventListener("change", see); return () => query.removeEventListener("change", see); }, []);
@@ -140,7 +142,7 @@ function Outside({ stage, lost, retry, here }: { stage: Stage; lost: boolean; re
       <img src={import.meta.env.BASE_URL + "logo.webp"} width="150" height="150" alt="EKIAS in EKEA" />
       {lost ? <><p>Can't reach the game. Try switching to mobile data.</p><button type="button" class="go" onClick={retry}>Retry</button></>
         : stage.is === "elsewhere" ? <><p>You're playing in another tab.</p><button type="button" class="go" onClick={here}>Play here instead</button></>
-        : stage.is === "door" ? <p>{stage.why === "full" ? "This room is full." : "This room isn't open yet. Keep this page open: it lets you in as soon as the host is ready."}</p>
+        : stage.is === "door" ? <p>{stage.why === "full" ? "This room is full." : stage.why === "locked" ? "The host has locked the room, so nobody new can join right now. Keep this page open: it lets you in when the room is unlocked." : "This room isn't open yet. Keep this page open: it lets you in as soon as the host is ready."}</p>
         : <p>Finding the room…</p>}
     </div></main>
   );
@@ -154,8 +156,8 @@ function Join({ player, note, title }: { player: Player; note?: string; title: s
       <h1 class="title">{title}</h1>
       {note && <p class="note" role="status">{note}</p>}
       <label class="field"><span>Your name</span><input ref={box} value={name} onInput={(e) => setName(e.currentTarget.value)} maxLength={NAME_MAX} autocomplete="off" autocorrect="off" spellcheck={false} enterkeyhint="go" placeholder="Up to 16 letters" /></label>
-      <fieldset><legend>Your buddy</legend>
-        {BUDDIES.map((b, i) => <label key={b} class={buddy === i ? "chosen" : ""}><input type="radio" name="buddy" checked={buddy === i} onChange={() => setBuddy(i)} /><Buddy b={i} size={58} /><span>{b[0].toUpperCase() + b.slice(1)}</span></label>)}
+      <fieldset><legend>Your buddy is your team</legend>
+        {BUDDIES.map((b, i) => <label key={b} class={buddy === i ? "chosen" : ""}><input type="radio" name="buddy" checked={buddy === i} onChange={() => setBuddy(i)} /><Buddy b={i} size={58} /><span>{teamName(i)}</span></label>)}
       </fieldset>
       <button class="go big">Jump in</button>
     </form>
@@ -179,18 +181,19 @@ export function Stickers({ rows, me }: { rows: Row[]; me?: string }) {
   const places: (Row | undefined)[] = Array(slots).fill(undefined);
   places[0] = mine; // your own never makes way
   order.current.forEach((id, i) => { const r = here.get(id); if (r) places[first + (i % (slots - first))] = r; });
-  return <ul class="stickers" ref={box}>{places.map((r, i) => <li key={i}>{r && <span key={r.id} class={r.id === me ? "sticker mine" : "sticker"} style={{ "--tilt": tilt(r.id) + "deg" }}><Buddy b={r.b} /><span class={nameClass(r.n)}>{r.n}</span></span>}</li>)}</ul>;
+  return <ul class="stickers" ref={box}>{places.map((r, i) => <li key={i}>{r && <span key={r.id} class={r.id === me ? "sticker mine" : "sticker"} style={{ "--tilt": tilt(r.id) + "deg" }}><Buddy b={r.b} /><Name n={r.n} /></span>}</li>)}</ul>;
 }
 function Lobby({ player, me, settings, between }: { player: Player; me: string; settings: Settings; between: boolean }) {
-  const rows = [...player.rows.value.values()], mine = rows.find((r) => r.id === me);
+  const rows = [...player.rows.value.values()], mine = rows.find((r) => r.id === me), [settled, settle] = useState(false);
+  useEffect(() => { const t = setTimeout(() => settle(true), 2_000); return () => clearTimeout(t); }, []); // by then the phone has said whether it keeps its screen on
   return (
     <div class="lobby">
       <h1>{mine?.n ?? ""}, you're in</h1>
-      <p class="count"><b><Num n={rows.length} /></b> in the room</p>
+      <p class="count"><b><Num n={rows.length} /></b> in the room{mine && <>, <b><Num n={rows.filter((r) => r.b === mine.b).length} /></b> on team {teamName(mine.b)}</>}</p>
       <Stickers rows={rows} me={me} />
       <HowTo settings={settings} />
       <button type="button" class="hear" aria-pressed={soundOn.value} onClick={() => setSound(!soundOn.value)}>{soundOn.value ? "Sound is on" : "Turn sound on"}</button>
-      <p class="wait">{between ? "Waiting for the next round" : "Waiting for the host"}</p>
+      <p class="wait">{between ? "Waiting for the next round" : "Waiting for the host"}{settled && !awake.value && ". Keep your screen on."}</p>
     </div>
   );
 }

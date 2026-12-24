@@ -42,6 +42,40 @@ test("a phone waiting outside is let in as soon as the host opens the room", () 
   hear({ t: "closed-door", why: "no-room" }); hear({ t: "room", room: room("lobby", 0) });
   expect(stage()).toMatchObject({ is: "join" });
 });
+test("a locked room says so, and lets the phone in as soon as the host unlocks it", () => {
+  const locked = (phase: Phase, on: boolean) => ({ ...room(phase), locked: on });
+  hear({ t: "hi", room: locked("open", true), got: [], rows: [] }); expect(stage()).toEqual({ is: "door", why: "locked" });
+  hear({ t: "room", room: locked("closed", true) }); expect(stage()).toEqual({ is: "door", why: "locked" }); // the round is over, but the room is still locked
+  hear({ t: "room", room: locked("closed", false) }); expect(stage()).toMatchObject({ is: "join" });
+});
+test("someone who is typing a name when the host locks the room is told when they send it", () => {
+  hear({ t: "hi", room: room("lobby"), got: [], rows: [] }); hear({ t: "room", room: { ...room("lobby"), locked: true } });
+  expect(stage()).toMatchObject({ is: "join" });
+  player.join("Sam", 1); hear({ t: "closed-door", why: "locked" });
+  expect(stage()).toEqual({ is: "door", why: "locked" });
+});
+test("a lock changes nothing for a phone that is in, but someone the host takes out stays out", () => {
+  join(); hear({ t: "room", room: { ...room("lobby"), locked: true } }); expect(stage()).toEqual({ is: "lobby" });
+  hear({ t: "bye", why: "removed" }); expect(stage()).toEqual({ is: "door", why: "locked" });
+});
+test("after a new game in a locked room everyone is asked to join again", () => {
+  hear({ t: "hi", room: { ...room("closed"), locked: true }, me, got: [], rows: [row("a")] });
+  hear({ t: "bye", why: "new-game" }); hear({ t: "room", room: { ...room("lobby", 0), locked: false } });
+  expect(stage()).toMatchObject({ is: "join", note: expect.stringContaining("new game") });
+});
+test("a new phone starts with a random buddy, and one that has played before with its own", () => {
+  vi.spyOn(Math, "random").mockReturnValue(0.6); open(); expect(player.buddy.value).toBe(2);
+  vi.spyOn(Math, "random").mockReturnValue(0.99); open(); expect(player.buddy.value).toBe(3);
+  player.join("Sam", 0); open(); expect(player.buddy.value).toBe(0);
+  vi.restoreAllMocks();
+});
+test("team scores come when a round is over, stay for the podium and go when the next round starts", () => {
+  const teams = [{ b: 1, n: 3, round: 300, total: 300 }];
+  join("open"); hear({ t: "room", room: room("closed") }); hear({ t: "best", round: 1, items: [], teams }); expect(player.teams.value).toEqual(teams);
+  hear({ t: "room", room: room("podium") }); expect(player.teams.value).toEqual(teams);
+  hear({ t: "room", room: room("countdown", 2, 3_000) }); expect(player.teams.value).toEqual([]);
+  hear({ t: "hi", room: room("closed", 2), me, got: [], rows: [row("a")], best: [], teams }); expect(player.teams.value).toEqual(teams);
+});
 test("coming back in the middle of a question goes straight to it, without a glimpse of the lobby", () => {
   const seen: string[] = []; player.stage.subscribe((s) => void seen.push(s.is));
   atQuestion(3); hear({ t: "hi", room: room("open"), me, got: [got(10), got(10), got(10)], rows: [] }); hear(q(3, 0, 12_000));

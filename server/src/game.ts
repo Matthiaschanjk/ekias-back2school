@@ -10,7 +10,7 @@ import { line, type Line, type Meta, type Play, type Player, type Rejected, type
 import { POINTS, type BankQuestion } from "../../shared/bank-csv.ts";
 import { compareRows, totalScore } from "../../shared/board.ts";
 import { BUDDIES, GUESS_MAX, NAME_MAX, TIME } from "../../shared/protocol.ts";
-import type { BankLine, Best, DrawnQuestion, Got, HostDesk, Me, RecapItem, ResultLine, RoomInfo, Row, ToClient } from "../../shared/protocol.ts";
+import type { BankLine, Best, DrawnQuestion, Got, HostDesk, Me, RecapItem, ResultLine, RoomInfo, Row, Team, ToClient } from "../../shared/protocol.ts";
 import { cleanSettings } from "../../shared/settings.ts";
 
 /** to: one player's phone. cast: everyone in the room. host: the host pages. */
@@ -81,10 +81,11 @@ export class Game {
 
   // ---------------------------------------------------------------- players
 
-  join(name: string, buddy: number): Me | { error: string } {
+  join(name: string, buddy: number): Me | { error: "locked" | "name" | "full" } {
     const wanted = cut(visible(name), NAME_MAX);
-    if (!wanted) return { error: "Type a name first." };
-    if (this.#players.size >= MAX_PLAYERS) return { error: "This room is full." };
+    if (this.#meta.locked) return { error: "locked" };
+    if (!wanted) return { error: "name" };
+    if (this.#players.size >= MAX_PLAYERS) return { error: "full" };
     const p: Player = { id: random(4), token: random(16), name: this.#freeName(wanted), buddy: BUDDIES[buddy] ? buddy : 0, no: this.#meta.joins + 1 };
     this.#set("joins", p.no); this.#touch();
     this.#players.set(p.id, p); this.#goneSince.set(p.id, this.#now());
@@ -109,7 +110,7 @@ export class Game {
   /** The whole picture, for someone who has just arrived. */
   hi(id?: string): ToClient {
     const p = id ? this.#players.get(id) : undefined;
-    return { t: "hi", room: this.info(), me: p && this.#me(p), got: (p && this.#here.get(p.id)?.got) ?? [], rows: this.rows(), best: this.#best() };
+    return { t: "hi", room: this.info(), me: p && this.#me(p), got: (p && this.#here.get(p.id)?.got) ?? [], rows: this.rows(), best: this.#best(), teams: this.#teams() };
   }
   connect(id: string) {
     if (!this.#players.has(id)) return;
@@ -220,7 +221,7 @@ export class Game {
     this.#store.round(round);
     this.#set("used", [...this.#meta.used.filter((id) => !ids.includes(id)), ...ids]);
     this.#set("pins", this.#meta.pins.filter((id) => !ids.includes(id)));
-    this.#set("phase", "countdown"); this.#touch(true); this.#draw();
+    this.#set("phase", "countdown"); this.#endReveal(); this.#touch(true); this.#draw();
     for (const id of this.#players.keys()) this.#changed.add(id);
     this.#wire.cast({ t: "room", room: this.info() });
   }
@@ -264,15 +265,26 @@ export class Game {
   podium(): Outcome {
     if (this.phase === "countdown" || this.phase === "open") return "End the round first.";
     if (!this.#rounds.length) return "Play a round first.";
-    this.#set("phase", "podium");
+    this.#set("phase", "podium"); this.#endReveal();
     this.#wire.cast({ t: "room", room: this.info() });
   }
-  /** Clears players and scores. The bank, the settings and the list of used questions stay. */
+  /** While the room is locked nobody new can join, but everyone who is in can come back. */
+  lock(on: boolean) { this.#set("locked", on); this.#wire.cast({ t: "room", room: this.info() }); }
+  /** Hides everybody's name on the projector, until the host has dealt with the one that shouldn't be there. */
+  veil(on: boolean) { this.#set("veiled", on); this.#wire.cast({ t: "room", room: this.info() }); }
+  /** Puts the answers to one question of the last round on the projector. -1 lets it take turns by itself again. */
+  reveal(i: number): Outcome {
+    if (this.phase !== "closed") return "Finish a round first.";
+    if (i !== -1 && !this.#round!.qs[i]) return "That question isn't in this round.";
+    this.#set("reveal", i); this.#wire.cast({ t: "room", room: this.info() });
+  }
+  #endReveal() { if (this.#meta.reveal !== -1) this.#set("reveal", -1); }
+  /** Clears players and scores, and unlocks the room, because everyone has to join again. The bank, the settings and the list of used questions stay. */
   newGame() {
     for (const id of this.#players.keys()) { this.#wire.to(id, { t: "bye", why: "new-game" }); this.#changed.delete(id); this.#removed.add(id); }
     this.#players.clear(); this.#rounds = []; this.#plays = []; this.#rejects.clear(); this.#online.clear(); this.#goneSince.clear(); this.#tries.clear(); this.#untouched.clear(); this.#checkers.clear();
     this.#store.clearGame(); this.#rejectsChanged = false; this.#deskChanged = true;
-    this.#set("phase", "lobby");
+    this.#set("phase", "lobby"); this.#set("locked", false); this.#endReveal();
     this.#wire.cast({ t: "room", room: this.info() });
   }
 
@@ -280,7 +292,8 @@ export class Game {
 
   info(): RoomInfo {
     const round = this.#round;
-    return { code: this.#meta.code, phase: this.phase, round: this.#rounds.length, settings: round?.settings ?? this.#meta.settings, wait: this.phase === "countdown" ? Math.max(0, round!.openAt - this.#now()) : 0 };
+    return { code: this.#meta.code, phase: this.phase, round: this.#rounds.length, settings: round?.settings ?? this.#meta.settings, wait: this.phase === "countdown" ? Math.max(0, round!.openAt - this.#now()) : 0,
+      locked: this.#meta.locked, veiled: this.#meta.veiled, reveal: this.#meta.reveal };
   }
   rows(): Row[] { return [...this.#players.values()].map((p) => this.#row(p)); }
   #row(p: Player): Row {
@@ -314,23 +327,35 @@ export class Game {
     if (!this.#closed) return undefined;
     return this.#round!.qs.map(({ category, text }, i) => {
       const said = new Map<string, { name: string; pts: number; by: { who: string; ms: number }[] }>();
-      let blank = 0;
+      let of = 0, blank = 0;
       for (const [id, { got }] of this.#here) {
         const g = got[i];
         if (!g) continue; // didn't get that far
+        of++;
         if (!g.pts) { blank++; continue; }
         if (!said.has(g.name)) said.set(g.name, { name: g.name, pts: g.pts, by: [] });
         said.get(g.name)!.by.push({ who: this.#players.get(id)!.name, ms: g.ms });
       }
       const list = [...said.values()], quickest = (a: { by: { ms: number }[] }) => Math.min(...a.by.map((x) => x.ms));
       const [deep] = list.toSorted((a, b) => b.pts - a.pts || a.by.length - b.by.length || quickest(a) - quickest(b)), [top] = list.toSorted((a, b) => b.by.length - a.by.length || a.pts - b.pts);
-      return { category, text, blank,
+      return { category, text, of, blank,
         ...(deep && { deep: { name: deep.name, pts: deep.pts, who: deep.by.toSorted((a, b) => a.ms - b.ms).slice(0, 3).map((x) => x.who), n: deep.by.length } }),
         ...(top?.by.length > 1 && { top: { name: top.name, pts: top.pts, n: top.by.length } }) };
     });
   }
+  /** The teams, the leader first. Undefined until the round is closed. */
+  #teams(): Team[] | undefined {
+    if (!this.#closed) return undefined;
+    const rounds = this.#plays.map((plays) => BUDDIES.map((_, b) => {
+      const scores = [...plays].filter(([id, play]) => play.f && this.#players.get(id)?.buddy === b).map(([, { got }]) => got.reduce((s, g) => s + g.pts, 0));
+      return { n: scores.length, average: scores.length ? scores.reduce((s, x) => s + x, 0) / scores.length : 0 };
+    })), last = rounds.at(-1)!;
+    return BUDDIES.map((_, b) => ({ b, played: rounds.some((r) => r[b].n), total: rounds.reduce((s, r) => s + r[b].average, 0) }))
+      .filter((t) => t.played).sort((x, y) => y.total - x.total)
+      .map(({ b, total }) => ({ b, n: last[b].n, round: Math.round(last[b].average), total: Math.round(total) }));
+  }
   /** Also after a change by the host: a new name or an accepted answer has to reach the projector. */
-  #sendBest() { const items = this.#best(); if (items) this.#wire.cast({ t: "best", round: this.#rounds.length, items }); }
+  #sendBest() { const items = this.#best(), teams = this.#teams(); if (items && teams) this.#wire.cast({ t: "best", round: this.#rounds.length, items, teams }); }
 
   // ---------------------------------------------------------------- the draw
 
@@ -442,7 +467,7 @@ export class Game {
       }
     }
     this.#rejects.delete(key);
-    if (latest) this.#sendBest();
+    this.#sendBest(); // an earlier round counts towards the teams
     this.#rejectsChanged = this.#deskChanged = true;
   }
 

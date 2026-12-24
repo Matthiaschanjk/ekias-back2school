@@ -13,6 +13,7 @@ export const TIME = {
   rejects: 10_000, // rejected guesses are saved at most this often
   ping: 5_000, // phones say "ping" this often
   silent: 20_000, // and one that has said nothing for this long has dropped
+  asleep: 8_000, // when a round opens it takes only this long: that phone went dark in the lobby, and starts when it is picked up
   keep: 7 * 86_400_000, // players and scores are deleted this long after the room was last used
 } as const;
 
@@ -21,8 +22,11 @@ export const GUESS_MAX = 60;
 export const BUDDIES = ["bear", "shark", "meatball", "lamp"] as const;
 
 export type Phase = "lobby" | "countdown" | "open" | "closed" | "podium";
-/** wait: milliseconds until the first question, during the countdown. */
-export type RoomInfo = { code: string; phase: Phase; round: number; settings: Settings; wait: number };
+/**
+ * wait: milliseconds until the first question, during the countdown. locked: nobody new can join. veiled: the projector shows no names.
+ * reveal: the question whose answers the projector is showing, or -1 while it takes turns by itself.
+ */
+export type RoomInfo = { code: string; phase: Phase; round: number; settings: Settings; wait: number; locked?: boolean; veiled?: boolean; reveal?: number };
 export type Me = { id: string; token: string; name: string; buddy: number };
 /** One finished question. name is the bank's own spelling; it's empty and pts is 0 when the question was missed. */
 export type Got = { typed: string; name: string; pts: number; ms: number };
@@ -39,9 +43,14 @@ export type RecapItem = Got & { category: string; text: string; same?: number };
 /**
  * What the room made of one question, for everyone to see once the round is closed. Answers are in the bank's own spelling.
  * deep: the rarest accepted answer, how many gave it, and who was first (three names at most). top: the most common one, if at least two gave it.
- * blank: how many got nothing for it.
+ * of: how many got as far as this question. blank: how many of them got nothing for it.
  */
-export type Best = { category: string; text: string; deep?: { name: string; pts: number; who: string[]; n: number }; top?: { name: string; pts: number; n: number }; blank: number };
+export type Best = { category: string; text: string; deep?: { name: string; pts: number; who: string[]; n: number }; top?: { name: string; pts: number; n: number }; of: number; blank: number };
+/**
+ * Everyone with the same buddy, once a round is closed. round: the average score of those who finished it, and n: how many they were.
+ * total: the averages of all rounds added up, so neither a small team nor someone who joins late is at a disadvantage.
+ */
+export type Team = { b: number; n: number; round: number; total: number };
 export type DrawnQuestion = { id: string; category: string; text: string; pinned: boolean; used: boolean };
 export type BankLine = { id: string; category: string; text: string; on: boolean; pinned: boolean; used: boolean; answers: number };
 export type Reject = { round: number; id: string; question: string; text: string; people: number };
@@ -50,6 +59,7 @@ export type ResultLine = { name: string; buddy: string; total: number; ms: numbe
 
 export type HostAction =
   | { do: "start" } | { do: "end" } | { do: "podium" } | { do: "new-game" }
+  | { do: "lock"; on: boolean } | { do: "veil"; on: boolean } | { do: "reveal"; i: number }
   | { do: "drawn" } | { do: "swap"; id: string } | { do: "redraw" } | { do: "pin"; id: string; on: boolean } | { do: "unuse" }
   | { do: "rename"; id: string; name: string } | { do: "remove"; id: string }
   | { do: "accept"; round: number; id: string; text: string; points: number }
@@ -74,15 +84,15 @@ export type ToServer =
   | ({ t: "host"; n: number } & HostAction);
 
 export type ToClient =
-  | { t: "hi"; room: RoomInfo; me?: Me; got: Got[]; rows: Row[]; best?: Best[] } // the full list, only on joining or reconnecting
-  | { t: "closed-door"; why: "no-room" | "full" | "name" }
+  | { t: "hi"; room: RoomInfo; me?: Me; got: Got[]; rows: Row[]; best?: Best[]; teams?: Team[] } // the full list, only on joining or reconnecting
+  | { t: "closed-door"; why: "no-room" | "full" | "locked" | "name" }
   | { t: "room"; room: RoomInfo }
   | { t: "q"; i: number; category: string; text: string; read: number; left: number; n?: number }
   | { t: "hint"; i: number; text: string; n?: number }
   | { t: "no"; i: number; text: string; n?: number }
   | { t: "result"; i: number; got: Got; auto: number; again?: true; n?: number }
   | { t: "recap"; round: number; open: boolean; items: RecapItem[] }
-  | { t: "best"; round: number; items: Best[] } // once a round is closed, and again if the host changes something in it
+  | { t: "best"; round: number; items: Best[]; teams: Team[] } // once a round is closed, and again if the host changes something in it
   | { t: "credit"; round: number; i: number; got: Got }
   | { t: "rows"; rows: Row[]; gone: string[] }
   | { t: "answers"; n: number; i: number; tiers: Record<string, string[]> | null }

@@ -5,8 +5,8 @@
 .host input:not([type="checkbox"], [type="color"]), .host textarea { font: inherit; font-size: 16px; width: 100%; padding: 8px 11px; border: 2px solid #6d8299; border-radius: 10px; background: #fff; color: inherit; } .host input:focus, .host textarea:focus { border-color: var(--blue); outline: 2px solid var(--cyan); outline-offset: 0; }
 .host label { display: grid; gap: 4px; font-weight: 750; }
 .btn { background: #fff; border: 2.5px solid var(--navy); border-radius: 12px; padding: 8px 14px; font-weight: 800; white-space: nowrap; transition: transform .14s var(--ease-out), background-color .15s; } .btn:enabled:active, .tierbtn:active, .top nav button:active { transform: scale(.97); } .btn:disabled { opacity: .45; cursor: default; }
-.btn.main { background: var(--yellow); } .btn.danger { background: #b3261e; color: #fff; } .btn.large { font: 400 26px "Lilita One"; padding: 12px; }
-@media (hover: hover) and (pointer: fine) { .btn:enabled:hover { background: #e4eef8; } .btn.main:enabled:hover { background: color-mix(in srgb, var(--yellow) 78%, #fff); } .btn.danger:enabled:hover { background: #9a1f18; } .tierbtn:hover { background: var(--tier); } .top nav [aria-pressed="false"]:hover { background: rgb(255 255 255 / .14); } } .btn.small { padding: 4px 10px; border-width: 2px; border-radius: 9px; font-size: 14px; }
+.btn.main { background: var(--yellow); } .btn.blue { background: var(--blue); color: #fff; } .btn.on { background: var(--navy); color: #fff; } .btn.danger { background: #b3261e; color: #fff; } .btn.large { font: 400 26px "Lilita One"; padding: 12px; }
+@media (hover: hover) and (pointer: fine) { .btn:enabled:hover { background: #e4eef8; } .btn.main:enabled:hover { background: color-mix(in srgb, var(--yellow) 78%, #fff); } .btn.blue:enabled:hover { background: #00478a; } .btn.on:enabled:hover { background: #1b3f66; } .btn.danger:enabled:hover { background: #9a1f18; } .tierbtn:hover { background: var(--tier); } .top nav [aria-pressed="false"]:hover { background: rgb(255 255 255 / .14); } } .btn.small { padding: 4px 10px; border-width: 2px; border-radius: 9px; font-size: 14px; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } .host .bad { background: #fde7e5; border: 2px solid #b3261e; border-radius: 10px; padding: 8px 12px; color: #7d150f; } .host .note { background: #fff6d6; border: 2px solid #b98a00; border-radius: 10px; padding: 8px 12px; color: inherit; text-align: left; }
 .signin { display: grid; place-items: center; background: var(--peach); padding: 16px; } .signin .card { width: min(100%, 360px); justify-items: stretch; } .signin img { justify-self: center; } .signin h1 { text-align: center; }
 
@@ -19,6 +19,7 @@
 .host ul, .host ol { display: grid; gap: 7px; } .host li { min-width: 0; }
 
 .run { grid-template-columns: minmax(0, 1fr); } .control p b { font-size: 19px; }
+.steps { display: grid; gap: 9px; } .showing { display: grid; gap: 9px; background: #e4eef8; border: 2px solid var(--blue); border-radius: 12px; padding: 11px 13px; } .showing p { display: grid; } .showing p b { font-size: 20px; line-height: 1.25; } .showing ul { gap: 3px; overflow-wrap: anywhere; } .showing .main { flex: 1 1 auto; font-size: 19px; padding-block: 11px; }
 .drawn li { display: flex; gap: 10px; align-items: center; justify-content: space-between; border-top: 1.500px solid #cfdbe6; padding-top: 7px; } .drawn span { display: grid; }
 .rejects li { border-top: 1.500px solid #cfdbe6; padding-top: 9px; display: grid; gap: 7px; } .rejects li p { display: grid; } .rejects li b { font-size: 18px; overflow-wrap: anywhere; }
 .tiers { display: flex; flex-wrap: wrap; gap: 6px; } .tierbtn { display: flex; align-items: center; gap: 5px; border: 2px solid var(--navy); border-radius: 10px; padding: 3px 9px 3px 5px; background: color-mix(in srgb, var(--tier) 45%, #fff); font-weight: 850; transition: transform .14s var(--ease-out), background-color .15s; }
@@ -45,7 +46,7 @@
 /* Narrow windows and phones: the bar takes two lines instead of three, and a row's buttons go below its text. */
 @media (max-width: 819px) {
   .top { gap: 0 8px; padding: 2px 12px 8px; } .top > b { font-size: 18px; } .links { flex-wrap: wrap; justify-content: flex-end; gap: 0 12px; font-size: 14px; letter-spacing: -.01em; } .top nav { order: 1; width: 100%; } .top nav button { flex: 1 1 auto; padding-inline: 8px; white-space: nowrap; }
-  .players li { flex-wrap: wrap; } .players .who { flex: 1 1 55%; } .players .total + .btn { margin-left: auto; }
+  .showing .main { flex-basis: 100%; } .players li { flex-wrap: wrap; } .players .who { flex: 1 1 55%; } .players .total + .btn { margin-left: auto; }
   .bank li { flex-wrap: wrap; gap: 4px 16px; } .bank li > span { flex: 1 1 100%; } .bank li .btn { margin-left: auto; }
 }
 /* Fingers need 44 pixels. */

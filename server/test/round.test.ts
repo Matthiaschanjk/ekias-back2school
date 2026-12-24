@@ -298,7 +298,7 @@ describe("the best answers of a round", () => {
   test("leave out what isn't there: no common answer when all differ, no rarest when nobody scored", () => {
     all("ant", "bee"); expect(best()!.items[0].top).toBeUndefined();
     room = new Room(); room.join("Sam"); room.begin(); room.game.end();
-    expect(best()!.items[0]).toEqual({ category: expect.any(String), text: expect.any(String), blank: 1 });
+    expect(best()!.items[0]).toEqual({ category: expect.any(String), text: expect.any(String), of: 1, blank: 1 });
     expect(best()!.items[1].blank).toBe(0); // nobody got that far
   });
   test("are never sent while a round is open, and phones and screens that come later get them too", () => {
@@ -318,6 +318,77 @@ describe("the best answers of a round", () => {
     expect(best()!.items[0].deep).toMatchObject({ name: "zebra crossing", pts: 100, who: ["P0"] });
     room.game.rename(a, "Nice Name"); expect(best()!.items[0].deep!.who).toEqual(["Nice Name"]);
     room.game.remove(a); expect(best()!.items[0].deep).toMatchObject({ name: "Ant", who: [room.row(b).n] });
+  });
+});
+
+describe("going through the answers on the projector", () => {
+  const shown = () => room.casts("room").at(-1)!.msg.room.reveal;
+  const played = () => { const sam = room.join("Sam"); room.begin(); room.answer(sam, "dog"); room.game.end(); return sam; };
+  test("shows one question at a time, but only once the round is closed", () => {
+    expect(room.game.reveal(0)).toMatch(/round/i);
+    room.join("Sam"); room.begin(); expect(room.game.reveal(0)).toMatch(/round/i); expect(shown()).toBe(-1);
+    room.game.end(); expect(room.game.reveal(0)).toBeUndefined(); expect(shown()).toBe(0);
+    room.game.reveal(6); expect(shown()).toBe(6);
+  });
+  test("only goes to questions that the round has", () => {
+    played();
+    for (const i of [7, -2, 1.5, NaN]) expect(room.game.reveal(i)).toMatch(/question/i);
+    expect(shown()).toBe(-1);
+  });
+  test("survives a restart, and ends when the host stops it", () => {
+    played(); room.game.reveal(3); room.restart();
+    expect(room.game.info().reveal).toBe(3);
+    room.game.reveal(-1); expect(shown()).toBe(-1);
+  });
+  test.each([["the next round", () => room.game.start()], ["the podium", () => room.game.podium()], ["a new game", () => room.game.newGame()]])("ends with %s", (_, go) => {
+    played(); room.game.reveal(2); go();
+    expect(shown()).toBe(-1); room.restart(); expect(room.game.info().reveal).toBe(-1);
+  });
+  test("says how many had the question, next to how many gave the common answer", () => {
+    const ids = ["ant", "ant", "eel"].map((a, i) => [room.join("P" + i), a]); room.join("Too late").length;
+    room.begin(); for (const [id, a] of ids) room.game.guess(id, 0, a); room.game.end();
+    expect(room.casts("best").at(-1)!.msg.items[0]).toMatchObject({ of: 4, blank: 1, top: { n: 2 } });
+    expect(room.casts("best").at(-1)!.msg.items[1].of).toBe(0);
+  });
+});
+
+describe("teams", () => {
+  const teams = () => room.casts("best").at(-1)!.msg.teams;
+  /** A whole round in which everyone gives their own answer to every question. */
+  const round = (plan: Record<string, string>) => { room.begin(); for (let i = 0; i < 7; i++) { for (const [id, a] of Object.entries(plan)) { room.game.guess(id, i, a); room.game.next(id, i); } room.pass(3_000); } };
+  test("score the average of their players, so that a big team has no advantage", () => {
+    const [a, b, c] = [room.join("A", 0), room.join("B", 0), room.join("C", 1)];
+    round({ [a]: "ant", [b]: "fox", [c]: "dog" });
+    expect(teams()).toEqual([{ b: 1, n: 1, round: 420, total: 420 }, { b: 0, n: 2, round: 385, total: 385 }]);
+  });
+  test("add up round by round, so that joining late never pulls a team down", () => {
+    const a = room.join("A", 0), b = room.join("B", 1);
+    round({ [a]: "dog", [b]: "cat" });
+    const late = room.join("Late", 0); round({ [a]: "dog", [b]: "cat", [late]: "fox" });
+    expect(teams()).toEqual([{ b: 0, n: 2, round: 560, total: 980 }, { b: 1, n: 1, round: 210, total: 420 }]);
+  });
+  test("don't count players who left in the middle of a round", () => {
+    const a = room.join("A", 2), gone = room.join("Gone", 2), other = room.join("Other", 3);
+    room.begin(); room.game.disconnect(gone); room.pass(130_000); room.game.disconnect(other); room.pass(130_000);
+    for (let i = room.last(a, "q")!.i; i < 7; i++) room.answer(a, "fox");
+    expect(room.game.phase).toBe("closed");
+    expect(teams().map((t) => [t.b, t.n])).toEqual([[2, 1]]);
+  });
+  test("are only known once the round is closed, and phones that come later get them too", () => {
+    const a = room.join("A", 0), late = () => (room.game.hi() as { teams?: unknown[] }).teams;
+    room.begin(); expect(late()).toBeUndefined();
+    room.answer(a, "dog"); room.game.end();
+    expect(late()).toEqual(teams()); expect(teams()).toHaveLength(1);
+    room.game.podium(); expect(late()).toEqual(teams());
+  });
+  test("follow the host: an answer accepted for an earlier round, and a removed player", () => {
+    const a = room.join("A", 0), b = room.join("B", 1);
+    room.begin(); room.game.guess(a, 0, "zebra"); room.answer(b, "ant"); room.game.end();
+    room.begin(); room.answer(a, "ant"); room.answer(b, "ant"); room.game.end();
+    expect(teams().map((t) => [t.b, t.total])).toEqual([[1, 20], [0, 10]]);
+    room.game.accept(1, room.game.desk().rejects[0].id, "zebra", 100);
+    expect(teams().map((t) => [t.b, t.total])).toEqual([[0, 110], [1, 20]]);
+    room.game.remove(a); expect(teams().map((t) => t.b)).toEqual([1]);
   });
 });
 

@@ -305,6 +305,36 @@ describe("the host", () => {
   });
 });
 
+describe("a locked room", () => {
+  const latest = () => room.casts("room").at(-1)!.msg.room;
+  test("lets nobody new in, while everyone who is in can still come back", () => {
+    const [a] = crowd(1); room.game.lock(true);
+    expect(room.game.join("Late", 0)).toEqual({ error: "locked" });
+    expect(room.game.rows()).toHaveLength(1);
+    room.game.disconnect(a); room.game.connect(a);
+    expect(room.last(a, "hi")).toMatchObject({ me: { id: a }, room: { locked: true } });
+  });
+  test("tells every page at once, and lets people in again when the host unlocks it", () => {
+    room.game.lock(true); expect(latest().locked).toBe(true);
+    room.game.lock(false); expect(latest().locked).toBe(false);
+    expect(room.game.join("Late", 0)).toMatchObject({ name: "Late" });
+  });
+  test("is still locked after a restart, but opens for a new game, which everyone has to join again", () => {
+    room.game.lock(true); room.restart(); expect(room.game.info().locked).toBe(true);
+    room.game.newGame(); expect(latest().locked).toBe(false);
+    room.restart(); expect(room.game.join("Sam", 0)).toMatchObject({ name: "Sam" });
+  });
+});
+
+describe("names on the projector", () => {
+  test("can be hidden and shown again, and stay hidden through a restart and a new game", () => {
+    crowd(1); expect(room.game.info().veiled).toBe(false);
+    room.game.veil(true); expect(room.casts("room").at(-1)!.msg.room.veiled).toBe(true);
+    room.game.newGame(); room.restart(); expect(room.game.info().veiled).toBe(true);
+    room.game.veil(false); expect(room.casts("room").at(-1)!.msg.room.veiled).toBe(false);
+  });
+});
+
 describe("clean-up", () => {
   test("7 days after the last use, players and scores are deleted; bank, settings and used questions stay", () => {
     const [a] = crowd(1); room.game.saveSettings({ ...DEFAULTS, title: "Kept" }); playRound(a);

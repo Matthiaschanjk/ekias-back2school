@@ -59,7 +59,7 @@ const player = await visit("TEST");
 await player.say({ t: "hello", as: "player" });
 const joined = await player.say({ t: "join", name: "<b>Sam</b>", buddy: 1 }), me = joined.find((m) => m.t === "hi")?.me;
 check(me?.name === "<b>Sam</b>", "a player can join, and a name is kept as plain text");
-const snoop = [...(await player.say({ t: "host", n: 1, do: "export" })), ...(await player.say({ t: "host", n: 2, do: "drawn" })), ...(await player.say({ t: "host", n: 3, do: "start" }))];
+const snoop = [...(await player.say({ t: "host", n: 1, do: "export" })), ...(await player.say({ t: "host", n: 2, do: "drawn" })), ...(await player.say({ t: "host", n: 3, do: "start" })), ...(await player.say({ t: "host", n: 4, do: "lock", on: true }))];
 check(!snoop.some((m) => m.t === "host" || m.t === "room"), "a player's host commands are ignored");
 const drawn = (await act({ do: "drawn" })).data as { text: string }[];
 await act({ do: "start" }); await wait(4_000);
@@ -73,10 +73,15 @@ for (const junk of ["", "null", "[]", "5", '"x"', "{", '{"t":"guess"}', '{"t":"g
 check(rejoined.closed === 0 && (await rejoined.say({ t: "answers", n: 9, i: 0 })).some((m) => m.t === "answers"), "junk messages are ignored and do no harm");
 await rejoined.say("x".repeat(5_000));
 check(rejoined.closed === 1009, "a very long message from a phone ends the connection");
+await act({ do: "lock", on: true });
+const late = await visit("TEST"), turned = [...(await late.say({ t: "hello", as: "player" })), ...(await late.say({ t: "join", name: "Late", buddy: 0 }))];
+check(turned.some((m) => m.t === "closed-door" && m.why === "locked") && !turned.some((m) => m.me), "nobody new gets into a locked room");
+const back = await visit("TEST"); check((await back.say({ t: "hello", as: "player", token: me?.token })).some((m) => m.me?.id === me?.id), "but a player who is in can come back to it");
 await act({ do: "end" }); await act({ do: "new-game" });
+check((await late.say({ t: "join", name: "Late", buddy: 0 })).some((m) => m.me?.name === "Late"), "and a new game unlocks it"); await act({ do: "new-game" });
 
 for (const [ok, text] of results) console.log(`${ok ? "PASS" : "FAIL"}  ${text}`);
 for (const text of skipped) console.log(`SKIP  ${text}`);
-for (const v of [...strangers, early, thief, host, again, player, rejoined]) v.leave();
+for (const v of [...strangers, early, thief, host, again, player, rejoined, late, back]) v.leave();
 await wait(300);
 process.exit(results.every(([ok]) => ok) ? 0 : 1);

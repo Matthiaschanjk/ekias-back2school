@@ -65,16 +65,19 @@ export class Room extends DurableObject<Env> {
     if (running ? this.#alarmAt < now || this.#alarmAt > alarm + 5_000 : wait >= 60_000 && Math.abs(this.#alarmAt - alarm) > 3_600_000) { this.#alarmAt = alarm; void this.ctx.storage.setAlarm(alarm); }
   }
   #wake() {
-    const game = this.#game, now = Date.now();
+    const game = this.#game;
     if (!game) return;
-    if (now - this.#checkedAt >= 5_000) {
-      this.#checkedAt = now;
-      for (const ws of this.#phones.values()) {
-        const heard = Math.max(this.#seat(ws).since, this.#pace.get(ws)?.at ?? 0, this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? 0);
-        if (now - heard > TIME.silent) { this.#leave(ws); try { ws.close(4002, "silent"); } catch { /* already closed */ } }
-      }
-    }
+    if (game.phase === "countdown" && !game.info().wait) this.#letGo(TIME.asleep); // the round is about to open
+    else if (Date.now() - this.#checkedAt >= 5_000) this.#letGo(TIME.silent);
     game.tick(); this.#plan();
+  }
+  /** Phones that have said nothing for so long have dropped, whatever their connection says. They come back by themselves. */
+  #letGo(after: number) {
+    const now = this.#checkedAt = Date.now();
+    for (const ws of this.#phones.values()) {
+      const heard = Math.max(this.#seat(ws).since, this.#pace.get(ws)?.at ?? 0, this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? 0);
+      if (now - heard > after) { this.#leave(ws); try { ws.close(4002, "silent"); } catch { /* already closed */ } }
+    }
   }
   override alarm() { this.#alarmAt = 0; this.#wake(); }
   /** Prepares the round's questions one at a time, leaving gaps for other messages. */
@@ -142,7 +145,7 @@ export class Room extends DurableObject<Env> {
       case "join": {
         if (seat.as === "host" || seat.as === "screen" || (seat.id && game.has(seat.id)) || typeof msg.name !== "string") return;
         const me = game.join(msg.name, Number(msg.buddy));
-        return "error" in me ? this.#send(ws, { t: "closed-door", why: me.error.includes("full") ? "full" : "name" }) : this.#seatPlayer(ws, me.id);
+        return "error" in me ? this.#send(ws, { t: "closed-door", why: me.error }) : this.#seatPlayer(ws, me.id);
       }
       case "guess": if (seat.id && typeof msg.text === "string") game.guess(seat.id, i, msg.text, n); return;
       case "next": if (seat.id) game.next(seat.id, i, n); return;
@@ -197,6 +200,9 @@ export class Room extends DurableObject<Env> {
         for (const ws of phones) this.#sit(ws, { as: "new", id: undefined });
         return {};
       }
+      case "lock": return done(game.lock(msg.on === true));
+      case "veil": return done(game.veil(msg.on === true));
+      case "reveal": return done(game.reveal(Number(msg.i)));
       case "drawn": return { data: game.drawn() };
       case "swap": return done(game.swap(id));
       case "redraw": return done(game.redraw());
