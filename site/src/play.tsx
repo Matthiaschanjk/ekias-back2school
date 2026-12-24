@@ -93,11 +93,11 @@ export function Play({ code }: { code: string }) {
 /** Drawn only while it can be seen: with 150 players it changes every second, and the drop needs the phone's full attention. */
 function Side({ player, of, mode, setMode, onPick }: { player: Player; of: number; mode: Mode; setMode: (m: Mode) => void; onPick?: (r: Row) => void }) {
   const rows = [...player.rows.value.values()];
-  return <aside class="side" aria-label="Leaderboard"><Counts rows={rows} /><ModeSwitch mode={mode} set={setMode} /><Board rows={rows} of={of} mode={mode} me={player.me.value?.id} onPick={onPick} /></aside>;
+  return <aside class="side" aria-label="Leaderboard"><Counts rows={rows} over={player.room.value?.phase === "closed" || player.room.value?.phase === "podium"} /><ModeSwitch mode={mode} set={setMode} /><Board rows={rows} of={of} mode={mode} me={player.me.value?.id} onPick={onPick} /></aside>;
 }
 const Winners = ({ player, me }: { player: Player; me: string }) => <Podium rows={[...player.rows.value.values()]} me={me} />;
 function useWide() {
-  const query = useMemo(() => matchMedia("(min-width: 900px)"), []), [wide, set] = useState(query.matches);
+  const query = useMemo(() => matchMedia("(min-width: 900px) and (min-height: 500px)"), []), [wide, set] = useState(query.matches);
   useEffect(() => { const see = () => set(query.matches); query.addEventListener("change", see); return () => query.removeEventListener("change", see); }, []);
   return wide;
 }
@@ -137,30 +137,39 @@ function Outside({ stage, lost, retry, here }: { stage: Stage; lost: boolean; re
 }
 
 function Join({ player, note, title }: { player: Player; note?: string; title: string }) {
-  const [name, setName] = useState(player.name.value), [buddy, setBuddy] = useState(player.buddy.value);
+  const [name, setName] = useState(player.name.value), [buddy, setBuddy] = useState(player.buddy.value), box = useRef<HTMLInputElement>(null);
   return (
-    <form class="join" onSubmit={(e) => { e.preventDefault(); if (name.trim()) player.join(name.trim(), buddy); }}>
+    <form class="join" onSubmit={(e) => { e.preventDefault(); if (name.trim()) player.join(name.trim(), buddy); else box.current?.focus(); }}>
       <img src={import.meta.env.BASE_URL + "logo.webp"} width="640" height="640" alt="" />
       <h1 class="title">{title}</h1>
       {note && <p class="note" role="status">{note}</p>}
-      <label class="field"><span>Your name</span><input value={name} onInput={(e) => setName(e.currentTarget.value)} maxLength={NAME_MAX} autocomplete="off" autocorrect="off" spellcheck={false} enterkeyhint="go" placeholder="Up to 16 letters" /></label>
+      <label class="field"><span>Your name</span><input ref={box} value={name} onInput={(e) => setName(e.currentTarget.value)} maxLength={NAME_MAX} autocomplete="off" autocorrect="off" spellcheck={false} enterkeyhint="go" placeholder="Up to 16 letters" /></label>
       <fieldset><legend>Your buddy</legend>
         {BUDDIES.map((b, i) => <label key={b} class={buddy === i ? "chosen" : ""}><input type="radio" name="buddy" checked={buddy === i} onChange={() => setBuddy(i)} /><Buddy b={i} size={58} /><span>{b[0].toUpperCase() + b.slice(1)}</span></label>)}
       </fieldset>
-      <button class="go big" disabled={!name.trim()}>Jump in</button>
+      <button class="go big">Jump in</button>
     </form>
   );
 }
 
 const tilt = (id: string) => ((parseInt(id.slice(0, 4), 36) || 0) % 9) - 4;
-export function Stickers({ rows, me, slots }: { rows: Row[]; me?: string; slots: number }) {
-  // Each newcomer takes the next place, so the names that are already up never move.
+/** As many names as fit. Each newcomer takes the next place, so the names that are already up never move. */
+export function Stickers({ rows, me }: { rows: Row[]; me?: string }) {
+  const box = useRef<HTMLUListElement>(null), [slots, setSlots] = useState(12);
+  useLayoutEffect(() => { // the size of a place is up to the CSS
+    const el = box.current!, look = () => {
+      const s = getComputedStyle(el), gap = parseFloat(s.rowGap), free = el.clientHeight - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom);
+      setSlots(Math.max(2, s.gridTemplateColumns.split(" ").length * Math.floor((free + gap) / (parseFloat(s.gridAutoRows) + gap))));
+    }, watch = new ResizeObserver(look);
+    look(); watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
   const order = useRef<string[]>([]), here = new Map(rows.map((r) => [r.id, r])), mine = me ? here.get(me) : undefined, first = mine ? 1 : 0;
   for (const r of rows) if (r.id !== me && !order.current.includes(r.id)) order.current.push(r.id);
   const places: (Row | undefined)[] = Array(slots).fill(undefined);
   places[0] = mine; // your own never makes way
   order.current.forEach((id, i) => { const r = here.get(id); if (r) places[first + (i % (slots - first))] = r; });
-  return <ul class="stickers">{places.map((r, i) => <li key={i}>{r && <span key={r.id} class={r.id === me ? "sticker mine" : "sticker"} style={{ "--tilt": tilt(r.id) + "deg" }}><Buddy b={r.b} size={28} /><span class={nameClass(r.n)}>{r.n}</span></span>}</li>)}</ul>;
+  return <ul class="stickers" ref={box}>{places.map((r, i) => <li key={i}>{r && <span key={r.id} class={r.id === me ? "sticker mine" : "sticker"} style={{ "--tilt": tilt(r.id) + "deg" }}><Buddy b={r.b} /><span class={nameClass(r.n)}>{r.n}</span></span>}</li>)}</ul>;
 }
 function Lobby({ player, me, between }: { player: Player; me: string; between: boolean }) {
   const rows = [...player.rows.value.values()], mine = rows.find((r) => r.id === me);
@@ -168,7 +177,7 @@ function Lobby({ player, me, between }: { player: Player; me: string; between: b
     <div class="lobby">
       <h1>{mine?.n ?? ""}, you're in</h1>
       <p class="count"><b><Num n={rows.length} /></b> in the room</p>
-      <Stickers rows={rows} me={me} slots={innerWidth < 900 ? 12 : 27} />
+      <Stickers rows={rows} me={me} />
       <button type="button" class="hear" aria-pressed={soundOn.value} onClick={() => setSound(!soundOn.value)}>{soundOn.value ? "Sound is on" : "Turn sound on"}</button>
       <p class="wait">{between ? "Waiting for the next round" : "Waiting for the host"}</p>
     </div>

@@ -1,17 +1,20 @@
-/** After the last round: the top three overall. */
+/** After the last round: the top three overall. They come up in turn, third place first, in time with the drum roll and the fanfare in sound.ts. */
 import { compareRows, totalScore } from "../../shared/board.ts";
 import type { Row } from "../../shared/protocol.ts";
 import { Art } from "./art.tsx";
-import { Buddy, place } from "./bits.tsx";
+import { Buddy, nameClass, place } from "./bits.tsx";
 
-export function Podium({ rows, me, size = 74 }: { rows: Row[]; me?: string; size?: number }) {
+/** Clear of the title, the logo and the faces, on phones and on the projector. In percent. */
+const GLINTS = [[5, 47], [20, 36], [33, 29], [42, 41], [58, 30], [68, 38], [80, 30], [94, 44]];
+
+export function Podium({ rows, me }: { rows: Row[]; me?: string }) {
   const list = [...rows].sort(compareRows("overall")), mine = list.findIndex((r) => r.id === me);
   return (
     <div class="podium">
       <h1>Top of the class</h1>
       {mine > 2 && <p class="own">You came {place(mine + 1)} of {list.length}, with {totalScore(list[mine])} points</p>}
-      <ol>{[1, 0, 2].map((i) => list[i] && <li key={i} class={"place p" + (i + 1)}><Buddy b={list[i].b} size={i ? size : size * 1.25} /><b class="name">{list[i].n}</b><div class="step"><b>{i + 1}</b><span>{totalScore(list[i])}</span></div></li>)}</ol>
-      {[...Array(9)].map((_, i) => <span key={i} class="glint" style={{ left: 6 + ((i * 37) % 88) + "%", top: 8 + ((i * 53) % 48) + "%", "--late": i * 0.35 + "s" }}><Art id="sparkle" size={14 + (i % 3) * 8} /></span>)}
+      <ol>{[1, 0, 2].map((i) => list[i] && <li key={i} class={"place p" + (i + 1)}><Buddy b={list[i].b} /><b class={nameClass(list[i].n)}>{list[i].n}</b><div class="step"><b>{i + 1}</b><span>{totalScore(list[i])}</span></div></li>)}</ol>
+      {GLINTS.map(([x, y], i) => <span key={i} class="glint" style={{ left: x + "%", top: y + "%", "--late": i * 0.08 + "s", "--big": 0.65 + (i % 3) * 0.35 }}><Art id="sparkle" /></span>)}
     </div>
   );
 }

@@ -16,7 +16,15 @@ for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     data[i + 3] = Math.round(255 * a); if (a > 0) for (let k = 0; k < 3; k++) data[i + k] = Math.min(255, Math.max(0, Math.round((data[i + k] - 246 * (1 - a)) / a)));
   }
 }
-const clean = () => sharp(data, { raw: { width: w, height: h, channels: 4 } });
+// The artwork is cropped a little too tightly, which cuts the badge's outline flat on all four sides. A navy disc behind it, on a slightly larger canvas, makes the circle whole again.
+const middle = 319.6, radius = 322.7, more = 8, size = w + 2 * more;
+for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { // pale leftovers on and outside the outline would show up as specks
+  const i = at(x, y);
+  if (Math.hypot(x - middle, y - middle) > radius - 4 && Math.min(data[i], data[i + 1], data[i + 2]) > 70) data[i + 3] = 0;
+}
+const disc = Buffer.from(`<svg width="${size}" height="${size}"><circle cx="${middle + more}" cy="${middle + more}" r="${radius + 3}" fill="#0A1E3E"/></svg>`);
+const badge = await sharp(disc).composite([{ input: await sharp(data, { raw: { width: w, height: h, channels: 4 } }).png().toBuffer(), left: more, top: more }]).png().toBuffer();
+const clean = () => sharp(badge);
 await clean().webp({ quality: 84, alphaQuality: 90, effort: 6 }).toFile("site/public/logo.webp");
 await clean().resize(64, 64).png({ compressionLevel: 9, palette: true }).toFile("site/public/icon-64.png");
 await clean().resize(192, 192).png({ compressionLevel: 9, palette: true }).toFile("site/public/icon-192.png");

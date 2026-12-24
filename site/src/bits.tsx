@@ -3,11 +3,12 @@ import { useEffect, useState } from "preact/hooks";
 import { BUDDIES } from "../../shared/protocol.ts";
 import { Art } from "./art.tsx";
 
-export const Buddy = ({ b, size = 34 }: { b: number; size?: number }) => <span class={`buddy b${b}`} style={{ width: size, height: size }}><Art id={BUDDIES[b] ?? "bear"} size={Math.round(size * 0.8)} /></span>;
+/** The size can also come from CSS, as --size. */
+export const Buddy = ({ b, size }: { b: number; size?: number }) => <span class={`buddy b${b}`} style={size ? { "--size": size + "px" } : undefined}><Art id={BUDDIES[b] ?? "bear"} /></span>;
 
 /** One square per question. Points, 0 for a miss, -1 while answering; the rest haven't been reached. */
 export const Squares = ({ q, of }: { q: number[]; of: number }) => (
-  <span class="squares" role="img" aria-label={`${q.filter((p) => p >= 0).length} of ${of} questions done`}>
+  <span class="squares" style={{ "--of": of }} role="img" aria-label={`${q.filter((p) => p >= 0).length} of ${of} questions done`}>
     {Array.from({ length: of }, (_, i) => {
       const p = q[i];
       return <i key={i} class={p === undefined ? "" : p < 0 ? "now" : p ? "hit" : "miss"} style={p > 0 ? { background: `var(--t${p})` } : undefined} />;

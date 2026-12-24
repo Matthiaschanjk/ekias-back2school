@@ -30,6 +30,12 @@ async function shot(who, what) {
   }).map((e) => `${e.tagName.toLowerCase()}.${e.className} "${(e.textContent ?? "").slice(0, 30)}"`).slice(0, 3));
   if (out.length) trouble.push(`${what}, ${who.name}: sticks out or is cut off: ${out.join("; ")}`);
 }
+/** The projector in the shapes it may meet in a hall, besides its usual one. */
+async function projector(what) {
+  await shot(screen, what);
+  for (const [width, height] of [[1024, 768], [1920, 1080]]) { await screen.page.setViewportSize({ width, height }); await wait(900); await shot({ ...screen, name: `projector-${width}x${height}` }, what); }
+  await screen.page.setViewportSize(WIDE);
+}
 const text = (who, selector) => who.page.textContent(selector), press = (who, name, where = "") => who.page.click(`${where} button:text-is("${name}")`.trim());
 
 const host = await open("host", "#/host/TEST", WIDE);
@@ -42,7 +48,7 @@ const players = [[ann, "Sam"], [ben, "Sam"], [cat, "Catherine Lim XL"]];
 for (const [p] of players) await p.page.waitForSelector(".join"); await wait(900); await shot(ann, "01-join"); await shot(ben, "01-join"); await ann.page.setViewportSize({ width: 375, height: 340 }); await wait(300); await shot(ann, "01-join-keyboard"); await ann.page.setViewportSize({ width: 375, height: 553 }); await wait(300); await shot(ann, "01-join-small"); await ann.page.setViewportSize(PHONE);
 for (const [i, [p, name]] of players.entries()) { await p.page.fill(".field input", name); await p.page.click(`.join fieldset label:nth-of-type(${i + 2})`); await press(p, "Jump in"); await p.page.waitForSelector(".lobby"); }
 check((await text(ben, ".lobby h1")).startsWith("Sam 2"), "a name that is taken gets a number"); await wait(900);
-for (const p of [ann, ben, screen, host]) await shot(p, "02-lobby");
+for (const p of [ann, ben, host]) await shot(p, "02-lobby"); await projector("02-lobby");
 
 const seen = new Map(players.map(([p]) => [p, []])), scores = new Map(players.map(([p]) => [p, 0]));
 /** One player's whole round. plan: the points to go for on each question; 0 lets the time run out. */
@@ -89,14 +95,14 @@ await ann.page.click(".recap li:nth-child(2) button"); await ann.page.waitForSel
 await ben.page.click(".rows li button"); await ben.page.waitForSelector(".sheet .said-line"); await wait(400); check((await ben.page.locator(".sheet .said-line").count()) === 7, "tapping a player shows their seven answers"); await shot(ben, "17-player"); await ben.page.click(".sheet .shut");
 await ann.page.evaluate(() => { window.copied = ""; navigator.clipboard.writeText = async (t) => { window.copied = t; }; }); await press(ann, "Copy result"); const copied = await ann.page.evaluate(() => window.copied), mine = seen.get(ann).map((t) => [...bank.values()].find((q) => q.text === t));
 check([...copied.matchAll(/[⬛⬜🟧🟦🟩🟪🟨]/gu)].length === 7 && !mine.some((q) => copied.includes(q.text)), "the copied result has seven squares and gives nothing away: " + copied.replaceAll("\n", " / "));
-await ann.page.click('.tabs [role="tab"]:nth-child(2)'); await wait(500); await shot(ann, "18-leaderboard-after"); await shot(screen, "18-round-over"); await shot(host, "18-round-over");
+await ann.page.click('.tabs [role="tab"]:nth-child(2)'); await wait(500); await shot(ann, "18-leaderboard-after"); await projector("18-round-over"); await shot(host, "18-round-over");
 const order = async (p) => (await p.page.locator(".rows li").evaluateAll((l) => l.map((e) => [e.style.transform, e.querySelector(".name").textContent]).sort((a, b) => parseFloat(a[0].slice(11)) - parseFloat(b[0].slice(11))).map((x) => x[1]))).join();
 check(new Set([await order(ann), await order(ben), await order(screen)]).size === 1, "phone, computer and projector show the same order");
 
 const first = [...seen.get(ann)]; await press(host, "Next round"); await ann.page.waitForSelector(".ask", { timeout: 15_000 }); await wait(3_400);
 check(!first.includes(await text(ann, ".ask h1")), "the second round has a different question"); const q = bank.get((await text(ann, ".category")) + (await text(ann, ".ask h1"))); await ann.page.fill(".bar input", q.tiers[60][0][0]); await ann.page.press(".bar input", "Enter"); await ann.page.waitForSelector(".result"); await wait(300);
-await press(host, "End round"); await press(host, "End it for everyone?"); await ann.page.waitForTimeout(500); await ann.page.click(".result .go"); await ann.page.waitForSelector(".results"); await press(host, "Show the podium"); await ann.page.waitForSelector(".podium"); await wait(1_500);
-for (const p of [ann, ben, screen]) await shot(p, "19-podium"); const top = [...scores.entries()].map(([p, s]) => s + (p === ann ? 60 : 0)).sort((a, b) => b - a)[0]; check((await text(ann, ".p1 .step span")) === String(top), `scores add up across rounds: the winner has ${top}`);
+await press(host, "End round"); await press(host, "End it for everyone?"); await ann.page.waitForTimeout(500); await ann.page.click(".result .go"); await ann.page.waitForSelector(".results"); await press(host, "Show the podium"); await ann.page.waitForSelector(".podium"); await wait(3_600); // third, second and first come up in turn
+for (const p of [ann, ben]) await shot(p, "19-podium"); await projector("19-podium"); const top = [...scores.entries()].map(([p, s]) => s + (p === ann ? 60 : 0)).sort((a, b) => b - a)[0]; check((await text(ann, ".p1 .step span")) === String(top), `scores add up across rounds: the winner has ${top}`);
 await press(host, "New game"); await press(host, "Clear all players and scores?"); await press(host, "Settings"); await press(host, "Restore the original settings"); await press(host, "Go back to the originals?"); await ann.page.waitForSelector(".join"); await wait(900); await shot(ann, "20-new-game"); check((await ann.page.inputValue(".field input")) === "Sam", "after a new game the phone remembers the name");
 check(!trouble.length, trouble.length ? "problems on the pages:\n        " + [...new Set(trouble)].join("\n        ") : "no errors, and nothing sticks out or is cut off");
 for (const [ok, what] of results) console.log(`${ok ? "PASS" : "FAIL"}  ${what}`);

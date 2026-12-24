@@ -65,8 +65,8 @@ function Run({ desk }: { desk: Desk }) {
       <section class="card control">
         <h2>{phase === "lobby" ? "The lobby is open" : phase === "podium" ? "The podium is showing" : running ? `Round ${room.round} is running` : `Round ${room.round} is over`}</h2>
         <p>{running ? <><b>{playing}</b> playing, <b>{finished}</b> finished, <b>{d.online}</b> of {d.joined} connected</> : <><b>{d.joined}</b> joined, <b>{d.online}</b> connected right now</>}</p>
-        {running ? <Sure class="main" ask="End it for everyone?" onYes={() => void desk.do({ do: "end" })}>End round</Sure>
-          : <button type="button" class="btn main" disabled={!d.next} onClick={() => void desk.do({ do: "start" })}>{phase === "lobby" ? "Start round" : "Next round"}</button>}
+        {running ? <Sure class="large" ask="End it for everyone?" onYes={() => void desk.do({ do: "end" })}>End round</Sure>
+          : <button type="button" class="btn main large" disabled={!d.next} onClick={() => void desk.do({ do: "start" })}>{phase === "lobby" ? "Start round" : "Next round"}</button>}
         <div class="row">
           {phase === "closed" && <button type="button" class="btn" onClick={() => void desk.do({ do: "podium" })}>Show the podium</button>}
           {!running && <Sure ask="Clear all players and scores?" onYes={() => void desk.do({ do: "new-game" }, "New game. Everyone is back at the start.")}>New game</Sure>}
@@ -85,7 +85,7 @@ function NextRound({ desk }: { desk: Desk }) {
   useEffect(() => { if (shown) void desk.do<DrawnQuestion[]>({ do: "drawn" }).then((r) => r && setList(r.data)); }, [shown, d]);
   return (
     <section class="card">
-      <h2>Next round</h2>
+      <h2>Questions for the next round</h2>
       <p>{plural(d.next, "question is", "questions are")} drawn. <b>{d.unused}</b> of {d.total} unused.</p>
       {shown && <ol class="drawn">{list.map((q) => <li key={q.id}><span><small>{q.category}{q.pinned && ", pinned"}{q.used && ", used before"}</small>{q.text}</span><button type="button" class="btn small" onClick={() => void desk.do({ do: "swap", id: q.id })}>Swap</button></li>)}</ol>}
       <div class="row">

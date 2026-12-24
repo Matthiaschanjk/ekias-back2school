@@ -64,8 +64,10 @@ export function Said({ item: x, settings }: { item: RecapItem; settings: Setting
 
 /** Seven lines hanging into the bag, each as long as its points. */
 function Lines({ got, settings }: { got: Got[]; settings: Settings }) {
+  const box = useRef<HTMLDivElement>(null), [seen, see] = useState(false); // they come down once somebody has scrolled to them
+  useEffect(() => { const watch = new IntersectionObserver(([e]) => { if (e.isIntersecting) { see(true); watch.disconnect(); } }, { threshold: 0.35 }); watch.observe(box.current!); return () => watch.disconnect(); }, []);
   return (
-    <div class="lines" role="img" aria-label={got.map((g, i) => `Question ${i + 1}: ${g.pts}`).join(", ")}>
+    <div ref={box} class={`lines${got.length > 12 ? " many" : ""}${seen ? "" : " waiting"}`} role="img" aria-label={got.map((g, i) => `Question ${i + 1}: ${g.pts}`).join(", ")}>
       {got.map((g, i) => <span key={i} style={{ "--long": g.pts * 1.5 + "px", "--tier": `var(--t${g.pts})`, "--i": i }}>{g.pts ? <><i /><Art id={"t" + g.pts} size={36} /><b title={settings.tiers[g.pts].name}>{g.pts}</b></> : <u />}</span>)}
     </div>
   );

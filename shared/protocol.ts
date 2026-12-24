@@ -36,6 +36,12 @@ export type Row = { id: string; n: string; b: number; q: number[]; ms: number; p
 
 /** same: how many other players gave the same answer. Only known once the round is closed. */
 export type RecapItem = Got & { category: string; text: string; same?: number };
+/**
+ * What the room made of one question, for everyone to see once the round is closed. Answers are in the bank's own spelling.
+ * deep: the rarest accepted answer, how many gave it, and who was first (three names at most). top: the most common one, if at least two gave it.
+ * blank: how many got nothing for it.
+ */
+export type Best = { category: string; text: string; deep?: { name: string; pts: number; who: string[]; n: number }; top?: { name: string; pts: number; n: number }; blank: number };
 export type DrawnQuestion = { id: string; category: string; text: string; pinned: boolean; used: boolean };
 export type BankLine = { id: string; category: string; text: string; on: boolean; pinned: boolean; used: boolean; answers: number };
 export type Reject = { round: number; id: string; question: string; text: string; people: number };
@@ -68,7 +74,7 @@ export type ToServer =
   | ({ t: "host"; n: number } & HostAction);
 
 export type ToClient =
-  | { t: "hi"; room: RoomInfo; me?: Me; got: Got[]; rows: Row[] } // the full list, only on joining or reconnecting
+  | { t: "hi"; room: RoomInfo; me?: Me; got: Got[]; rows: Row[]; best?: Best[] } // the full list, only on joining or reconnecting
   | { t: "closed-door"; why: "no-room" | "full" | "name" }
   | { t: "room"; room: RoomInfo }
   | { t: "q"; i: number; category: string; text: string; read: number; left: number; n?: number }
@@ -76,6 +82,7 @@ export type ToClient =
   | { t: "no"; i: number; text: string; n?: number }
   | { t: "result"; i: number; got: Got; auto: number; again?: true; n?: number }
   | { t: "recap"; round: number; open: boolean; items: RecapItem[] }
+  | { t: "best"; round: number; items: Best[] } // once a round is closed, and again if the host changes something in it
   | { t: "credit"; round: number; i: number; got: Got }
   | { t: "rows"; rows: Row[]; gone: string[] }
   | { t: "answers"; n: number; i: number; tiers: Record<string, string[]> | null }
