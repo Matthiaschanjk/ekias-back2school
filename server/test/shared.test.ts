@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { buildIndex, check } from "../src/game-rules.ts";
 import { hostPass, isHostPass, sameText } from "../src/host-pass.ts";
 import { cleanQuestion, clashes, compareBanks, newId, parseAnswers, readBank, writeBank } from "../../shared/bank-csv.ts";
-import { betterThan, compareRows, density, roundScore, totalScore } from "../../shared/board.ts";
+import { betterThan, compareRows, density, placeOf, roundScore, totalScore } from "../../shared/board.ts";
 import { bands, cleanSettings, DEFAULTS } from "../../shared/settings.ts";
 import type { Row } from "../../shared/protocol.ts";
 
@@ -87,6 +87,13 @@ describe("the leaderboard", () => {
     const rows = [row("a", [100], 1000, 0, 0), row("b", [10], 1000, 100, 5000), row("c", [10], 500, 100, 5000)];
     expect(rows.sort(compareRows("overall")).map((r) => r.id)).toEqual(["c", "b", "a"]);
   });
+});
+
+test("a place is the one on the leaderboard, whatever the list still says about the player", () => {
+  const row = (id: string, points: number, ms = 0, before = 0): Row => ({ id, n: id, b: 0, q: [points], ms, pt: before, pm: 0, f: 0 });
+  const rows = [row("a", 100), row("b", 60, 5_000), row("c", 60, 9_000), row("me", 0)];
+  expect([row("me", 100, 1), row("me", 60, 7_000), row("me", 10)].map((me) => placeOf("round", me, rows))).toEqual([2, 3, 4]);
+  expect(placeOf("overall", row("me", 10, 0, 500), rows)).toBe(1);
 });
 
 describe("the bell curve", () => {

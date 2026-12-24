@@ -1,5 +1,5 @@
 /** The bell curve: a smooth curve of everyone's scores, filled in up to the player, reshaping as more people finish. */
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { density } from "../../shared/board.ts";
 import { calm } from "./theme.ts";
 
@@ -32,7 +32,7 @@ export function Curve({ scores, mine, max, height = 190, big = false }: { scores
     look(); watch.observe(el);
     return () => watch.disconnect();
   }, []);
-  const heights = density(scores, max, POINTS), peak = Math.max(...heights, 1e-9);
+  const heights = useMemo(() => density(scores, max, POINTS), [scores.join(), max]), peak = Math.max(...heights, 1e-9);
   const shape = useGliding(heights.map((h) => h / peak));
   const at = big ? (scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : undefined) : mine, name = big ? `Average ${Math.round(at ?? 0)}` : "You";
   const side = 1.4 * em, foot = 2.1 * em, head = at === undefined ? 0.8 * em : big ? 2.6 * em : 2.3 * em, base = tall - foot;

@@ -10,7 +10,7 @@ import { line, type Line, type Meta, type Play, type Player, type Rejected, type
 import { POINTS, type BankQuestion } from "../../shared/bank-csv.ts";
 import { compareRows, totalScore } from "../../shared/board.ts";
 import { BUDDIES, GUESS_MAX, NAME_MAX, TIME } from "../../shared/protocol.ts";
-import type { BankLine, DrawnQuestion, Got, HostDesk, Me, RecapItem, ResultLine, RoomInfo, Row, ToClient } from "../../shared/protocol.ts";
+import type { BankLine, Best, DrawnQuestion, Got, HostDesk, Me, RecapItem, ResultLine, RoomInfo, Row, ToClient } from "../../shared/protocol.ts";
 import { cleanSettings } from "../../shared/settings.ts";
 
 /** to: one player's phone. cast: everyone in the room. host: the host pages. */
@@ -44,6 +44,8 @@ export class Game {
   #checkers = new Map<string, Checker>();
   /** Per player, on the question they are at now: suggestions they haven't taken, and how many guesses were listed. */
   #tries = new Map<string, { near: string[]; listed: number }>();
+  /** Per player, how many questions in a row have run out without anyone touching the phone. A guess sets it to -1, because its own question doesn't count. */
+  #untouched = new Map<string, number>();
 
   #changed = new Set<string>(); #removed = new Set<string>(); #deskChanged = false; #boardAt = 0;
   #rejectsChanged = false; #rejectsAt = 0;
@@ -107,12 +109,12 @@ export class Game {
   /** The whole picture, for someone who has just arrived. */
   hi(id?: string): ToClient {
     const p = id ? this.#players.get(id) : undefined;
-    return { t: "hi", room: this.info(), me: p && this.#me(p), got: (p && this.#here.get(p.id)?.got) ?? [], rows: this.rows() };
+    return { t: "hi", room: this.info(), me: p && this.#me(p), got: (p && this.#here.get(p.id)?.got) ?? [], rows: this.rows(), best: this.#best() };
   }
   connect(id: string) {
     if (!this.#players.has(id)) return;
     this.tick();
-    this.#online.add(id); this.#goneSince.delete(id); this.#deskChanged = true;
+    this.#online.add(id); this.#goneSince.delete(id); this.#untouched.delete(id); this.#deskChanged = true;
     this.#wire.to(id, this.hi(id));
     const play = this.#here.get(id);
     if (this.phase === "closed" || this.phase === "podium") { if (play) this.#sendRecap(id); return; }
@@ -157,6 +159,7 @@ export class Game {
   }
 
   guess(id: string, i: number, text: string, n?: number) {
+    this.#untouched.set(id, -1);
     const play = this.#at(id, i, "q"), typed = cut(visible(text), GUESS_MAX), now = this.#now();
     if (!play || !typed || now < this.#clock(play).starts) return;
     const q = this.#round!.qs[i], r = this.#check(q)(typed), { starts, ends } = this.#clock(play);
@@ -173,12 +176,14 @@ export class Game {
     if (play && this.#now() >= this.#clock(play).ends - 300) { this.#miss(id, play); this.#closeIfDone(); }
   }
   next(id: string, i: number, n?: number) {
+    this.#untouched.delete(id);
     const play = this.#at(id, i, "r");
     if (play) this.#ask(id, play, n);
   }
   #miss(id: string, play: Play) {
     const q = this.#round!.qs[play.got.length];
     for (const typed of this.#tries.get(id)?.near ?? []) this.#list(q, id, typed); // it may have been right after all
+    if (this.#online.has(id)) this.#untouched.set(id, (this.#untouched.get(id) ?? 0) + 1); // a dropped phone may have been in use
     this.#settle(id, play, play.owed ?? { typed: "", name: "", pts: 0, ms: this.#round!.settings.seconds * 1000 });
   }
   #settle(id: string, play: Play, got: Got, n?: number) {
@@ -211,7 +216,7 @@ export class Game {
     const last = this.#round;
     if (last) { last.qs = last.qs.map((q) => ({ ...q, ignore: [], tiers: {} })); this.#store.round(last); } // its answers aren't needed any more
     const ids = qs.map((q) => q.id), round: Round = { n: this.#rounds.length + 1, qs, settings: this.#meta.settings, openAt: this.#now() + TIME.countdown, closedAt: 0 };
-    this.#rounds.push(round); this.#plays.push(new Map()); this.#checkers.clear(); this.#tries.clear();
+    this.#rounds.push(round); this.#plays.push(new Map()); this.#checkers.clear(); this.#tries.clear(); this.#untouched.clear();
     this.#store.round(round);
     this.#set("used", [...this.#meta.used.filter((id) => !ids.includes(id)), ...ids]);
     this.#set("pins", this.#meta.pins.filter((id) => !ids.includes(id)));
@@ -228,13 +233,15 @@ export class Game {
     if (this.phase !== "countdown" && this.phase !== "open") return "No round is running.";
     this.#close();
   }
-  /** Everyone has finished, apart from phones that have been gone too long. If nobody has, it stays open: the Wi-Fi may be down. */
+  /** Nobody is holding this phone: two whole questions ran out without a guess or a tap on Next. */
+  #abandoned(id: string) { return (this.#untouched.get(id) ?? 0) >= 2; }
+  /** Everyone has finished, apart from phones that are abandoned or have been gone too long. If nobody has, it stays open: the Wi-Fi may be down. */
   #closeIfDone() {
     if (this.phase !== "open") return;
     let finished = false;
     for (const id of this.#players.keys()) {
       if (this.#here.get(id)?.f) finished = true;
-      else if (this.#online.has(id) || this.#now() - this.#goneSince.get(id)! < TIME.gone) return;
+      else if (!this.#abandoned(id) && (this.#online.has(id) || this.#now() - this.#goneSince.get(id)! < TIME.gone)) return;
     }
     if (finished) this.#close();
   }
@@ -245,14 +252,14 @@ export class Game {
       if (play.f) continue;
       if (play.st === "q") play.got.push(play.owed ?? { typed: "", name: "", pts: 0, ms: Math.min(full, Math.max(0, now - this.#clock(play).starts)) });
       play.st = "r"; delete play.owed;
-      if (this.#online.has(id)) play.f = 1; // cut short by the host, but the score stands
+      if (this.#online.has(id) && !this.#abandoned(id)) play.f = 1; // cut short by the host, but the score stands
       this.#keep(id, play);
     }
     this.#tries.clear();
     this.#store.round(round); this.#set("phase", "closed"); this.#touch(true);
     this.#wire.cast({ t: "room", room: this.info() });
     for (const id of this.#here.keys()) this.#sendRecap(id);
-    this.#deskChanged = true;
+    this.#sendBest(); this.#deskChanged = true;
   }
   podium(): Outcome {
     if (this.phase === "countdown" || this.phase === "open") return "End the round first.";
@@ -263,7 +270,7 @@ export class Game {
   /** Clears players and scores. The bank, the settings and the list of used questions stay. */
   newGame() {
     for (const id of this.#players.keys()) { this.#wire.to(id, { t: "bye", why: "new-game" }); this.#changed.delete(id); this.#removed.add(id); }
-    this.#players.clear(); this.#rounds = []; this.#plays = []; this.#rejects.clear(); this.#online.clear(); this.#goneSince.clear(); this.#tries.clear(); this.#checkers.clear();
+    this.#players.clear(); this.#rounds = []; this.#plays = []; this.#rejects.clear(); this.#online.clear(); this.#goneSince.clear(); this.#tries.clear(); this.#untouched.clear(); this.#checkers.clear();
     this.#store.clearGame(); this.#rejectsChanged = false; this.#deskChanged = true;
     this.#set("phase", "lobby");
     this.#wire.cast({ t: "room", room: this.info() });
@@ -302,6 +309,28 @@ export class Game {
     });
   }
   #sendRecap(id: string) { this.#wire.to(id, { t: "recap", round: this.#rounds.length, open: !this.#closed, items: this.#recap(id) }); }
+  /** The rarest and the most common answer to each question of the last round. Undefined until the round is closed. */
+  #best(): Best[] | undefined {
+    if (!this.#closed) return undefined;
+    return this.#round!.qs.map(({ category, text }, i) => {
+      const said = new Map<string, { name: string; pts: number; by: { who: string; ms: number }[] }>();
+      let blank = 0;
+      for (const [id, { got }] of this.#here) {
+        const g = got[i];
+        if (!g) continue; // didn't get that far
+        if (!g.pts) { blank++; continue; }
+        if (!said.has(g.name)) said.set(g.name, { name: g.name, pts: g.pts, by: [] });
+        said.get(g.name)!.by.push({ who: this.#players.get(id)!.name, ms: g.ms });
+      }
+      const list = [...said.values()], quickest = (a: { by: { ms: number }[] }) => Math.min(...a.by.map((x) => x.ms));
+      const [deep] = list.toSorted((a, b) => b.pts - a.pts || a.by.length - b.by.length || quickest(a) - quickest(b)), [top] = list.toSorted((a, b) => b.by.length - a.by.length || a.pts - b.pts);
+      return { category, text, blank,
+        ...(deep && { deep: { name: deep.name, pts: deep.pts, who: deep.by.toSorted((a, b) => a.ms - b.ms).slice(0, 3).map((x) => x.who), n: deep.by.length } }),
+        ...(top?.by.length > 1 && { top: { name: top.name, pts: top.pts, n: top.by.length } }) };
+    });
+  }
+  /** Also after a change by the host: a new name or an accepted answer has to reach the projector. */
+  #sendBest() { const items = this.#best(); if (items) this.#wire.cast({ t: "best", round: this.#rounds.length, items }); }
 
   // ---------------------------------------------------------------- the draw
 
@@ -358,16 +387,16 @@ export class Game {
     if (!p) return "That player has left.";
     if (!wanted) return "Type a name first.";
     p.name = this.#freeName(wanted, id);
-    this.#store.player(p); this.#changed.add(id); this.#wire.to(id, { t: "name", name: p.name });
+    this.#store.player(p); this.#changed.add(id); this.#wire.to(id, { t: "name", name: p.name }); this.#sendBest();
   }
   remove(id: string): Outcome {
     if (!this.#players.delete(id)) return "That player has left.";
     this.#wire.to(id, { t: "bye", why: "removed" });
     this.#store.dropPlayer(id);
     for (const plays of this.#plays) plays.delete(id);
-    this.#online.delete(id); this.#goneSince.delete(id); this.#tries.delete(id); this.#changed.delete(id);
+    this.#online.delete(id); this.#goneSince.delete(id); this.#tries.delete(id); this.#untouched.delete(id); this.#changed.delete(id);
     this.#removed.add(id); this.#deskChanged = true;
-    this.#closeIfDone();
+    this.#sendBest(); this.#closeIfDone();
   }
 
   #list(q: Question, player: string, typed: string) {
@@ -413,6 +442,7 @@ export class Game {
       }
     }
     this.#rejects.delete(key);
+    if (latest) this.#sendBest();
     this.#rejectsChanged = this.#deskChanged = true;
   }
 

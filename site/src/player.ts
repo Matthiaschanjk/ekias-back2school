@@ -1,6 +1,7 @@
 /** Everything one phone knows, and which screen it should be on. No page elements here, so it can be tested without a browser. */
 import { signal } from "@preact/signals";
-import type { Got, Me, RoomInfo, Row, ToClient, ToServer } from "../../shared/protocol.ts";
+import { placeOf } from "../../shared/board.ts";
+import type { Best, Got, Me, RoomInfo, Row, ToClient, ToServer } from "../../shared/protocol.ts";
 import type { Link } from "./link.ts";
 
 export type Stage =
@@ -18,6 +19,7 @@ type Asked = Extract<ToClient, { t: "answers" | "player" }>;
 export type Connect = (hello: () => ToServer, hear: (msg: ToClient) => void) => Pick<Link, "send" | "open" | "stop">;
 
 const now = () => performance.now();
+const TWICE = 2_000; // the same thing pressed again within this time is sent once
 /** Some private windows refuse storage. The game still works then; it just can't remember. */
 const keep = {
   get: (key: string) => { try { return localStorage.getItem("ekias:" + key) ?? ""; } catch { return ""; } },
@@ -31,11 +33,17 @@ export class Player {
   readonly got = signal<Got[]>([]);
   readonly rows = signal<ReadonlyMap<string, Row>>(new Map());
   readonly recap = signal<Recap | null>(null);
+  /** The rarest and most common answers of the round that has just closed. */
+  readonly best = signal<Best[]>([]);
   readonly name = signal(keep.get("name"));
   readonly buddy = signal(Number(keep.get("buddy")) || 0);
   /** What is in the answer box, and what the server said about the last guess. */
   readonly draft = signal("");
   readonly reply = signal<{ is: "hint" | "no"; text: string } | { is: "held" } | null>(null);
+  /** Wrong answers to the question on screen, the latest last. */
+  readonly tried = signal<string[]>([]);
+  /** Sent, but without a reply so far: a guess, or a tap on Next. The page shows it's on its way, and it's sent again if the connection drops before the reply. */
+  readonly waiting = signal<{ i: number; n: number; at: number; guess?: string } | null>(null);
   /** A short message on top of everything, for a few seconds. */
   readonly notice = signal("");
   readonly code: string;
@@ -59,7 +67,14 @@ export class Player {
     if (s.is !== "question" || !text) return;
     if (now() < s.opens) { this.reply.value = { is: "held" }; return; } // sent for them when the clock starts
     this.#guessed = this.draft.value;
-    this.link.send({ t: "guess", i: s.i, text });
+    this.#submit(s.i, text);
+  }
+  #submit(i: number, guess?: string) {
+    const w = this.waiting.value;
+    if (w && w.guess === guess && now() - w.at < TWICE) return;
+    const n = ++this.#n;
+    this.waiting.value = { i, n, at: now(), guess };
+    this.link.send(guess === undefined ? { t: "next", i, n } : { t: "guess", i, text: guess, n });
   }
   /** The tag has reached its tier. */
   landed() { const s = this.stage.value; if (s.is === "drop") this.#go({ ...s, is: "card" }); }
@@ -67,7 +82,12 @@ export class Player {
     const s = this.stage.value;
     if (s.is !== "card") return;
     if (this.#roundIsOver(s.i)) this.#go({ is: this.room.value?.phase === "podium" ? "podium" : "results" });
-    else this.link.send({ t: "next", i: s.i });
+    else this.#submit(s.i);
+  }
+  /** This player's place in the round after their first `n` answers, against what everyone else has right now. */
+  place(n = this.got.value.length) {
+    const rows = [...this.rows.value.values()].filter((r) => r.q.length || r.id === this.me.value?.id), mine = rows.find((r) => r.id === this.me.value?.id), got = this.got.value.slice(0, n);
+    return mine?.q.length ? { at: placeOf("round", { ...mine, q: got.map((g) => g.pts), ms: got.reduce((s, g) => s + g.ms, 0) }, rows), of: rows.length } : null;
   }
   /** Ask for the accepted answers to a question, or for someone's answers. Both only exist once the round is closed. */
   ask<T extends "answers" | "player">(what: T extends "answers" ? { t: T; i: number } : { t: T; id: string }) {
@@ -83,7 +103,7 @@ export class Player {
   #go(stage: Stage) {
     for (const t of this.#timers) clearTimeout(t);
     this.#timers = [];
-    this.stage.value = stage;
+    this.stage.value = stage; this.waiting.value = null;
     const at = (time: number, what: () => void) => this.#timers.push(globalThis.setTimeout(what, Math.max(0, time - now())) as unknown as number);
     if (stage.is === "question") {
       at(stage.opens + 20, () => { if (this.reply.value?.is === "held") { this.reply.value = null; this.guess(); } });
@@ -101,7 +121,7 @@ export class Player {
         else this.#go({ is: "door", why: msg.why });
         return;
       case "hi": {
-        this.room.value = msg.room; this.got.value = msg.got; this.rows.value = new Map(msg.rows.map((r) => [r.id, r]));
+        this.room.value = msg.room; this.got.value = msg.got; this.rows.value = new Map(msg.rows.map((r) => [r.id, r])); this.best.value = msg.best ?? [];
         this.me.value = msg.me ?? null; keep.set("token:" + this.code, msg.me?.token ?? "");
         if (!msg.me) return this.#go({ is: "join", note: s.is === "join" ? s.note : undefined });
         const { phase, wait } = msg.room;
@@ -115,27 +135,41 @@ export class Player {
         const before = this.room.value?.phase;
         this.room.value = msg.room;
         if (!this.me.value) { if (s.is === "door") this.#go({ is: "join" }); return; } // the host has just opened the room
-        if (msg.room.phase === "countdown") { this.got.value = []; this.recap.value = null; this.#go({ is: "countdown", until: now() + msg.room.wait }); }
+        if (msg.room.phase === "countdown") { this.got.value = []; this.recap.value = null; this.best.value = []; this.#go({ is: "countdown", until: now() + msg.room.wait }); }
         if (msg.room.phase === "podium") this.#go({ is: "podium" });
         if (msg.room.phase === "closed" && before === "countdown") this.#go({ is: "lobby" });
+        if (msg.room.phase === "closed" && s.is === "card" && this.waiting.value) this.next(); // there is no next question any more
         return;
       }
       case "q": {
-        const opens = now() + msg.read;
-        if (s.is !== "question" || s.i !== msg.i) { this.draft.value = ""; this.reply.value = null; }
-        return this.#go({ is: "question", i: msg.i, category: msg.category, text: msg.text, opens, ends: opens + msg.left });
+        // The same question again means the connection was gone for a moment. A guess that was on its way may never have arrived.
+        const opens = now() + msg.read, same = s.is === "question" && s.i === msg.i, lost = same ? this.waiting.value?.guess : undefined;
+        if (!same) { this.draft.value = ""; this.reply.value = null; this.tried.value = []; }
+        this.#go({ is: "question", i: msg.i, category: msg.category, text: msg.text, opens, ends: opens + msg.left });
+        if (lost !== undefined) this.#submit(msg.i, lost);
+        return;
       }
       case "hint": case "no":
         if (s.is !== "question" || s.i !== msg.i) return;
-        this.reply.value = { is: msg.t, text: msg.text };
+        if (msg.t === "no") this.tried.value = [...this.tried.value.filter((t) => t.toLowerCase() !== msg.text.toLowerCase()), msg.text];
+        if (msg.n !== undefined && this.waiting.value && msg.n !== this.waiting.value.n) return; // about an earlier guess, and there is a newer one on its way
+        this.reply.value = { is: msg.t, text: msg.text }; this.waiting.value = null;
         if (this.draft.value === this.#guessed) this.draft.value = msg.t === "hint" ? msg.text : "";
         return;
-      case "result":
+      case "result": {
+        const tapped = msg.again && this.waiting.value?.i === msg.i && this.waiting.value.guess === undefined; // Next was tapped, but the server never heard
         this.got.value = [...this.got.value.slice(0, msg.i), msg.got]; this.draft.value = ""; this.reply.value = null;
-        return this.#go({ is: msg.got.pts > 0 && !msg.again ? "drop" : "card", i: msg.i, got: msg.got, leaves: now() + msg.auto });
+        this.#go({ is: msg.got.pts > 0 && !msg.again ? "drop" : "card", i: msg.i, got: msg.got, leaves: now() + msg.auto });
+        if (tapped) this.next();
+        return;
+      }
       case "recap":
         this.recap.value = msg;
+        if (s.is === "card" && this.waiting.value) return this.next(); // Next was tapped, and there is no next question any more
         if (s.is !== "drop" && s.is !== "card" && s.is !== "podium") this.#go({ is: "results" });
+        return;
+      case "best":
+        this.best.value = msg.items;
         return;
       case "credit":
         if (msg.round === this.room.value?.round) this.got.value = this.got.value.map((g, i) => (i === msg.i ? msg.got : g));

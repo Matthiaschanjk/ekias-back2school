@@ -11,7 +11,7 @@ export const Squares = ({ q, of }: { q: number[]; of: number }) => (
   <span class="squares" style={{ "--of": of }} role="img" aria-label={`${q.filter((p) => p >= 0).length} of ${of} questions done`}>
     {Array.from({ length: of }, (_, i) => {
       const p = q[i];
-      return <i key={i} class={p === undefined ? "" : p < 0 ? "now" : p ? "hit" : "miss"} style={p > 0 ? { background: `var(--t${p})` } : undefined} />;
+      return <i key={i} class={p === undefined ? "" : p < 0 ? "now" : p ? "hit p" + p : "miss"} style={p > 0 ? { background: `var(--t${p})` } : undefined} />;
     })}
   </span>
 );

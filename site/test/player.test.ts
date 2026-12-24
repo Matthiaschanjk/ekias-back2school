@@ -19,7 +19,7 @@ const got = (pts: number, typed = pts ? "dog" : ""): Got => ({ typed, name: pts 
 const row = (id: string, q: number[] = []): Row => ({ id, n: id, b: 0, q, ms: 0, pt: 0, pm: 0, f: 0 });
 const q = (i: number, read = 3_000, left = 25_000): ToClient => ({ t: "q", i, category: "Blue", text: "Name a blue animal " + i, read, left });
 const recap = (isOpen: boolean): ToClient => ({ t: "recap", round: 1, open: isOpen, items: [] });
-const stage = () => player.stage.value;
+const stage = () => player.stage.value, guesses = () => sent.flatMap((m) => (m.t === "guess" ? [m.text] : []));
 const join = (phase: Phase = "lobby") => hear({ t: "hi", room: room(phase), me, got: [], rows: [row("a")] });
 /** Joined, and question i has been on screen long enough for its clock to run. */
 const atQuestion = (i = 0) => { join("open"); hear(q(i)); vi.advanceTimersByTime(3_100); };
@@ -102,6 +102,73 @@ test("an answer sent while the question can only be read goes out as soon as the
   expect(sent.filter((m) => m.t === "guess")).toEqual([]);
   vi.advanceTimersByTime(3_050);
   expect(sent.filter((m) => m.t === "guess")).toMatchObject([{ i: 0, text: "dog" }]);
+});
+test("while an answer is on its way the phone knows, and pressing twice sends it once", () => {
+  atQuestion(); expect(player.waiting.value).toBe(null);
+  player.draft.value = "banana"; player.guess(); player.guess();
+  expect(player.waiting.value).toMatchObject({ i: 0, guess: "banana" });
+  expect(guesses()).toEqual(["banana"]);
+  player.draft.value = "dog"; player.guess(); // another answer may always follow
+  expect(guesses()).toEqual(["banana", "dog"]);
+  const [first, second] = sent.flatMap((m) => (m.t === "guess" ? [m.n] : []));
+  hear({ t: "no", i: 0, text: "banana", n: first }); expect([player.waiting.value?.guess, player.draft.value]).toEqual(["dog", "dog"]); // that was the reply to the first
+  hear({ t: "no", i: 0, text: "dog", n: second }); expect([player.waiting.value, player.draft.value]).toEqual([null, ""]);
+});
+test("an answer that gets no reply can be pressed again after two seconds", () => {
+  atQuestion(); player.draft.value = "banana"; player.guess(); vi.advanceTimersByTime(1_900); player.guess();
+  expect(guesses()).toHaveLength(1);
+  vi.advanceTimersByTime(200); player.guess();
+  expect(guesses()).toHaveLength(2);
+});
+test("an answer that was on its way when the connection dropped is sent again on the same question", () => {
+  atQuestion(3); player.draft.value = "dog"; player.guess();
+  hear({ t: "hi", room: room("open"), me, got: [], rows: [] }); hear(q(3, 0, 18_000));
+  expect(guesses()).toEqual(["dog", "dog"]);
+  hear({ t: "no", i: 3, text: "dog" }); hear({ t: "hi", room: room("open"), me, got: [], rows: [] }); hear(q(3, 0, 15_000));
+  expect(guesses()).toHaveLength(2); // it had its reply, so there is nothing to repeat
+});
+test("but not when the server had already accepted it, or the question is over", () => {
+  atQuestion(3); player.draft.value = "dog"; player.guess(); hear({ t: "result", i: 3, got: got(60), auto: 8_000, again: true });
+  expect([stage().is, guesses(), player.waiting.value]).toEqual(["card", ["dog"], null]);
+  hear(q(4)); vi.advanceTimersByTime(3_100); player.draft.value = "cat"; player.guess(); hear(q(5));
+  expect([guesses(), player.waiting.value, player.draft.value]).toEqual([["dog", "cat"], null, ""]);
+});
+test("a tap on Next shows at once, and is repeated if the connection dropped before the next question came", () => {
+  atQuestion(); hear({ t: "result", i: 0, got: got(10), auto: 11_000 }); player.landed(); player.next(); player.next();
+  const nexts = () => sent.filter((m) => m.t === "next").length;
+  expect([player.waiting.value, nexts()]).toMatchObject([{ i: 0 }, 1]);
+  hear({ t: "hi", room: room("open"), me, got: [got(10)], rows: [] }); hear({ t: "result", i: 0, got: got(10), auto: 8_000, again: true });
+  expect([player.waiting.value, nexts()]).toMatchObject([{ i: 0 }, 2]);
+  hear(q(1)); expect(player.waiting.value).toBe(null);
+});
+test("the host ending the round just after a tap on Next leads to the results, not to an empty page", () => {
+  atQuestion(); hear({ t: "result", i: 0, got: got(10), auto: 11_000 }); player.landed(); player.next(); hear({ t: "room", room: room("closed") });
+  expect(stage().is).toBe("results");
+});
+test("and the same when the round ended while the phone was reconnecting", () => {
+  atQuestion(); hear({ t: "result", i: 0, got: got(10), auto: 11_000 }); player.landed(); player.next();
+  hear({ t: "hi", room: room("closed"), me, got: [got(10)], rows: [] }); hear(recap(false));
+  expect(stage().is).toBe("results");
+});
+test("wrong answers are listed until the next question, each of them once", () => {
+  atQuestion(); for (const text of ["banana", "zebra crossing", "Banana"]) hear({ t: "no", i: 0, text });
+  expect(player.tried.value).toEqual(["zebra crossing", "Banana"]); // the latest comes last
+  hear({ t: "hi", room: room("open"), me, got: [], rows: [] }); hear(q(0, 0, 9_000)); expect(player.tried.value).toHaveLength(2);
+  hear(q(1)); expect(player.tried.value).toEqual([]);
+});
+test("the player's place counts everyone in this round, and what one answer did to it", () => {
+  join("open"); expect(player.place()).toBe(null);
+  hear(q(0)); hear({ t: "rows", rows: [row("a", [-1]), row("b", [100]), row("c", [30, -1]), row("d", [10]), row("late")], gone: [] });
+  hear({ t: "result", i: 0, got: got(60), auto: 11_000 });
+  expect(player.place()).toEqual({ at: 2, of: 4 });
+  expect(player.place(0)).toEqual({ at: 4, of: 4 });
+});
+test("the best answers of a round come with its end, or with the list after reconnecting, and go when the next one starts", () => {
+  const best = [{ category: "Blue", text: "Name a blue animal", blank: 0 }];
+  join("open"); expect(player.best.value).toEqual([]);
+  hear({ t: "best", round: 1, items: best }); expect(player.best.value).toEqual(best);
+  hear({ t: "room", room: room("countdown", 2, 3_000) }); expect(player.best.value).toEqual([]);
+  hear({ t: "hi", room: room("closed"), me, got: [], rows: [], best }); expect(player.best.value).toEqual(best);
 });
 test("when the clock runs out, the phone tells the server once", () => {
   atQuestion(); vi.advanceTimersByTime(24_800); expect(sent.filter((m) => m.t === "up")).toEqual([]);

@@ -12,6 +12,9 @@ const timeIn = (mode: Mode, r: Row) => (mode === "round" ? r.ms : r.pm + r.ms);
 export const compareRows = (mode: Mode) => (a: Row, b: Row) =>
   scoreIn(mode, b) - scoreIn(mode, a) || timeIn(mode, a) - timeIn(mode, b) || (a.id < b.id ? -1 : 1);
 
+/** Someone's place, from 1. The list may still hold an older row of theirs, which doesn't count. */
+export const placeOf = (mode: Mode, me: Row, rows: Row[]) => 1 + rows.filter((r) => r.id !== me.id && compareRows(mode)(r, me) < 0).length;
+
 /** A smoothed curve of the scores from 0 to max, mirrored at both ends so that nothing leaks out. Its area is 1. */
 export function density(scores: number[], max: number, points = 141): number[] {
   const n = scores.length;

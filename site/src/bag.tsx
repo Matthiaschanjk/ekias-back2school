@@ -57,14 +57,18 @@ export function Bag({ max, children }: { max: number; children?: ComponentChildr
 }
 
 export function Tape({ max }: { max: number }) {
-  const strip = useRef<HTMLDivElement>(null);
-  useSignalEffect(() => { if (strip.current) strip.current.style.transform = `translate3d(0, ${-camera.value * SCALE}px, 0)`; });
+  const strip = useRef<HTMLDivElement>(null), depth = useRef<HTMLSpanElement>(null);
+  useSignalEffect(() => {
+    if (strip.current) strip.current.style.transform = `translate3d(0, ${-camera.value * SCALE}px, 0)`;
+    const cm = Math.max(0, Math.round(camera.value)) + " cm";
+    if (depth.current && depth.current.textContent !== cm) depth.current.textContent = cm;
+  });
   return (
     <div class="tape" aria-hidden="true">
       <div class="strip" ref={strip} style={{ top: `${ANCHOR * 100}%`, height: max * SCALE + 14 }}>
         {Array.from({ length: max / 10 }, (_, i) => <span key={i} style={{ top: (i + 1) * 10 * SCALE }}>{(i + 1) * 10}</span>)}
       </div>
-      <b class="you" style={{ top: `${ANCHOR * 100}%` }}>You</b>
+      <b class="you" style={{ top: `${ANCHOR * 100}%` }}>You<span ref={depth} /></b>
     </div>
   );
 }

@@ -1,22 +1,43 @@
 /** After a round: the score, the bell curve, the bag, the bands, and what everyone could have said. */
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { betterThan, roundScore } from "../../shared/board.ts";
-import type { Got, RecapItem, Row } from "../../shared/protocol.ts";
+import { betterThan, compareRows, placeOf, roundScore } from "../../shared/board.ts";
+import type { Best, Got, RecapItem, Row } from "../../shared/protocol.ts";
 import { bands, bottom, type Settings } from "../../shared/settings.ts";
 import { Art } from "./art.tsx";
-import { plural } from "./bits.tsx";
+import { Num, place, plural } from "./bits.tsx";
 import { Curve } from "./curve.tsx";
 import type { Player } from "./player.ts";
+import { calm } from "./theme.ts";
 
 const EMOJI: Record<number, string> = { 0: "⬛", 10: "⬜", 15: "🟧", 30: "🟦", 60: "🟩", 85: "🟪", 100: "🟨" };
 const BLANK: Got = { typed: "", name: "", pts: 0, ms: 0 };
+
+/** Runs up to a number instead of showing it at once. Also when the host adds points later. */
+function useCount(to: number, ms = 1_200) {
+  const [shown, show] = useState(calm() ? to : 0), at = useRef(shown);
+  useEffect(() => {
+    if (calm()) { show(to); return; }
+    const start = performance.now(), from = at.current;
+    let frame = 0;
+    const step = (t: number) => {
+      const p = Math.min(1, Math.max(0, t - start) / ms);
+      show((at.current = Math.round(from + (to - from) * (1 - (1 - p) ** 3))));
+      if (p < 1) frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [to]);
+  return shown;
+}
+const names = new Intl.ListFormat("en-GB");
 
 export function Results({ player, settings }: { player: Player; settings: Settings }) {
   const max = bottom(settings.perRound), rows = [...player.rows.value.values()], id = player.me.value?.id, round = player.room.value?.round ?? 1;
   const got = player.got.value, mine = got.reduce((s, g) => s + g.pts, 0), recap = player.recap.value;
   const others = rows.filter((r) => r.f && r.id !== id).map(roundScore), scores = [...others, mine], better = betterThan(mine, scores);
-  const waiting = rows.filter((r) => !r.f && r.q.length).length, open = recap?.open ?? true, standing = better === null ? "First one out of the exam hall" : `Better than ${better}% of the room`;
+  const open = recap?.open ?? true, waiting = open ? rows.filter((r) => !r.f && r.q.length) : [], shown = useCount(mine), best = player.best.value, row = rows.find((r) => r.id === id);
+  const overall = round > 1 && row ? `${place(placeOf("overall", row, rows))} of ${rows.length} overall` : "", standing = better === null ? "First one out of the exam hall" : others.every((s) => s < mine) ? "Better than everyone else" : `Better than ${better}% of the room`;
   const [question, show] = useState<number | null>(null), [copied, setCopied] = useState(false);
   const copy = async () => {
     const squares = Array.from({ length: settings.perRound }, (_, i) => EMOJI[got[i]?.pts ?? 0]).join("");
@@ -27,9 +48,9 @@ export function Results({ player, settings }: { player: Player; settings: Settin
   };
   return (
     <div class="results">
-      <header class="final"><p>Round {round}</p><h1>{mine}</h1><p>points, and {mine} cm deep</p></header>
+      <header class="final"><p>Round {round}</p><h1><Num n={shown} /></h1><p>points, and {mine} cm deep</p></header>
 
-      <section class="panel"><Curve scores={scores} mine={mine} max={max} /><h2 class="standing">{standing}</h2>{waiting > 0 && <p class="soft">{plural(waiting, "player is", "players are")} still in the bag</p>}</section>
+      <section class="panel"><Curve scores={scores} mine={shown} max={max} /><h2 class="standing">{standing}</h2>{overall && <p class="soft">{overall}</p>}{waiting.length > 0 && <p class="soft">{waiting.length > 3 ? `${waiting.length} players are still in the bag` : `Waiting for ${names.format(waiting.sort(compareRows("round")).map((r) => r.n))}`}</p>}</section>
 
       <section class="panel"><h2>Your bag</h2><Lines got={Array.from({ length: settings.perRound }, (_, i) => got[i] ?? BLANK)} settings={settings} /></section>
 
@@ -39,7 +60,7 @@ export function Results({ player, settings }: { player: Player; settings: Settin
 
       <section class="panel"><h2>The questions</h2>
         <p class="soft">{open ? "The accepted answers unlock when the round is over." : "Tap a question to see every accepted answer."}</p>
-        <ol class="recap">{recap?.items.map((x, i) => <li key={i}><button type="button" disabled={open} onClick={() => show(i)}><Said item={x} settings={settings} />{open && <Lock />}</button></li>)}</ol>
+        <ol class="recap">{recap?.items.map((x, i) => <li key={i}><button type="button" disabled={open} onClick={() => show(i)}><Said item={x} settings={settings} best={open ? undefined : best[i]} />{open && <Lock />}</button></li>)}</ol>
       </section>
 
       <button type="button" class="go big" onClick={copy}>{copied ? "Copied" : "Copy result"}</button>
@@ -51,12 +72,18 @@ export function Results({ player, settings }: { player: Player; settings: Settin
 
 const Lock = () => <svg class="lock" viewBox="0 0 24 24" width="20" height="20" role="img" aria-label="Locked"><path d="M7 11V8a5 5 0 0 1 10 0v3" fill="none" stroke="currentColor" stroke-width="2.500" /><rect x="5" y="11" width="14" height="10" rx="2.500" fill="currentColor" /></svg>;
 
-/** One question with what someone answered. */
-export function Said({ item: x, settings }: { item: RecapItem; settings: Settings }) {
+/** Who went deepest on a question. */
+function Deepest({ deep, mine }: { deep: NonNullable<Best["deep"]>; mine: number }) {
+  if (mine >= deep.pts) return <small class="record">Nobody went deeper</small>;
+  const more = deep.n - deep.who.length;
+  return <small class="record">Deepest: <b>{deep.name}</b> for {deep.pts}, by {names.format(more > 0 ? [...deep.who, plural(more, "other")] : deep.who)}</small>;
+}
+/** One question with what someone answered. best: what the whole room made of it. */
+export function Said({ item: x, settings, best }: { item: RecapItem; settings: Settings; best?: Best }) {
   return (
     <span class="said-line">
       <Art id={"t" + x.pts} size={34} label={settings.tiers[x.pts].name} />
-      <span><small>{x.text}</small><b>{x.typed || "No answer"}</b>{x.same !== undefined && <small>{x.same ? plural(x.same, "other player", "other players") + " said this too" : "Nobody else said this"}</small>}</span>
+      <span><small>{x.text}</small><b>{x.typed || "No answer"}</b>{x.same !== undefined && <small>{x.same ? plural(x.same, "other player", "other players") + " said this too" : "Nobody else said this"}</small>}{best?.deep && <Deepest deep={best.deep} mine={x.pts} />}</span>
       <em>{x.pts}</em>
     </span>
   );
