@@ -8,7 +8,7 @@ import type { Got } from "../../shared/protocol.ts";
 import type { Settings } from "../../shared/settings.ts";
 import { Art, SharkBody } from "./art.tsx";
 import { camera, SCALE, stopCamera } from "./bag.tsx";
-import { play } from "./sound.ts";
+import { play, wind } from "./sound.ts";
 import { calm } from "./theme.ts";
 
 const TIERS = [10, 15, 30, 60, 85, 100];
@@ -43,6 +43,7 @@ export function Drop({ got, from, onLanded }: { got: Got; from: number; onLanded
     const goal = from + got.pts, start = performance.now();
     let frame = 0, last = start, speed = 0, landed = 0, passed = 0;
     play("drop");
+    const air = wind();
     const step = (t: number) => {
       const dt = Math.min(0.12, (t - last) / 1000); last = t;
       const left = goal - camera.value;
@@ -50,7 +51,8 @@ export function Drop({ got, from, onLanded }: { got: Got; from: number; onLanded
         speed = Math.min(speed + GRAVITY * dt, SPEED, Math.sqrt(2 * BRAKE * Math.max(0, left)) + 0.6);
         camera.value = left < 0.08 ? goal : Math.min(goal, camera.value + speed * dt);
         while (passed < TIERS.length && TIERS[passed] <= got.pts && camera.value - from >= TIERS[passed] - 0.3) { play("pass", passed); passed++; }
-        if (camera.value === goal) { landed = t; tag.current?.classList.add("landed"); play("land", got.pts); }
+        if (camera.value === goal) { landed = t; speed = 0; tag.current?.classList.add("landed"); air.stop(); play("land", got.pts); }
+        else air.blow(speed / SPEED);
       }
       // The shark dives in from above, keeps pace, and drifts a little.
       const s = (t - start) / 1000, arrive = 1 - Math.min(1, s / 0.9), sway = Math.sin(s * 3.1);
@@ -59,7 +61,7 @@ export function Drop({ got, from, onLanded }: { got: Got; from: number; onLanded
       frame = requestAnimationFrame(step);
     };
     frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
+    return () => { cancelAnimationFrame(frame); air.stop(); };
   }, []);
   const sparks = { 10: 0, 15: 3, 30: 5, 60: 8, 85: 12, 100: 18 }[got.pts] ?? 0;
   return (

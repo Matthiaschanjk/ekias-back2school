@@ -8,6 +8,8 @@ import { Curve } from "./curve.tsx";
 import { Stickers } from "./play.tsx";
 import { Podium } from "./podium.tsx";
 import { joinLink, Qr, shortLink } from "./qr.tsx";
+import { SoundHint, useScreenSounds } from "./screen-sound.tsx";
+import { play } from "./sound.ts";
 import { applyTheme } from "./theme.ts";
 import { Watcher } from "./watch.ts";
 
@@ -16,6 +18,7 @@ export function Screen({ code }: { code: string }) {
   const info = room.value, phase = info?.phase ?? "lobby", settings = info?.settings ?? DEFAULTS, list = rows.value;
   useLayoutEffect(() => applyTheme(settings), [settings]);
   useEffect(() => () => link.stop(), [link]);
+  useScreenSounds(phase, info ? list : null);
   const finished = list.filter((r) => r.f).map(roundScore), max = bottom(settings.perRound), height = Math.max(46, (innerHeight - innerWidth * 0.075) / 10);
   const average = finished.length ? Math.round(finished.reduce((a, b) => a + b, 0) / finished.length) : 0;
   return (
@@ -40,11 +43,13 @@ export function Screen({ code }: { code: string }) {
         {finished.length ? <p>The average is <b>{average}</b> of {max}</p> : <p>The curve grows as people finish.</p>}
         <Counts rows={list} />
       </section>
+      <SoundHint />
       {link.state.value !== "on" && <p class="cut">{link.state.value === "lost" ? "Can't reach the game. Trying again…" : "Connecting…"}</p>}
     </div>
   );
 }
 function Big({ until, round }: { until: number; round: number }) {
   const n = Math.min(3, Math.ceil(useLeft(until) / 1000));
+  useEffect(() => play(n ? "count" : "go"), [n]);
   return <div class="countdown"><p>Round {round}</p><b key={n}>{n || "Go"}</b></div>;
 }

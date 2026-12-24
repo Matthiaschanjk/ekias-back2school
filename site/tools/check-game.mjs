@@ -63,7 +63,7 @@ async function play(p, plan, extra = {}) {
 }
 await press(host, "Start round"); await wait(1_300); for (const p of [ann, ben, screen]) await shot(p, "03-countdown");
 const typo = (q) => { const w = q.tiers[10].flat().find((n) => n.length > 6 && /^[a-z]+$/i.test(n)); return w ? w.slice(0, 2) + w.slice(3) : null; };
-let before = 0, after = 0;
+let before = 0, after = 0, looked; const hasLooked = new Promise((r) => { looked = r; }); // the last player waits on the last question until the first one's locked results were seen
 await Promise.all([
   play(ann, [60, 100, 10, 30, 15, 85, 60], {
     0: { question: () => shot(ann, "04-question"), typing: async (q) => {
@@ -72,9 +72,12 @@ await Promise.all([
     } },
     1: { drop: async () => { for (const [i, ms] of [500, 700, 700, 700].entries()) { await wait(ms); await shot(ann, `07-drop-${i + 1}`); } }, card: () => shot(ann, "08-card") },
     3: { question: async () => { await ann.page.setViewportSize({ width: 375, height: 350 }); await wait(300); await shot(ann, "09-keyboard"); await ann.page.setViewportSize(PHONE); await ann.page.click('.tabs [role="tab"]:nth-child(2)'); await wait(700); await shot(ann, "10-leaderboard"); await ann.page.click('.tabs [role="tab"]:nth-child(1)'); await shot(screen, "10-leaderboard"); await shot(host, "10-running"); } },
-  }).then(async () => { await wait(1_300); check(await ann.page.isDisabled(".recap li button"), "the accepted answers are locked while others are still playing"); await shot(ann, "11-results-locked"); }),
+  }).then(async () => {
+    await wait(1_300); const others = await ann.page.isVisible('.soft:text-matches("still in the bag")'), locked = await ann.page.isDisabled(".recap li button");
+    check(others && locked, `the accepted answers are locked while others are still playing (${others ? "others are" : "nobody else was playing any more"}, ${locked ? "locked" : "OPEN"})`); await shot(ann, "11-results-locked"); looked();
+  }),
   play(ben, [15, 85, 30, 60, 10, 100, 30], { 0: { question: () => shot(ben, "04-question") }, 1: { drop: async () => { await wait(1_700); await shot(ben, "07-drop"); }, card: () => shot(ben, "08-card") } }),
-  play(cat, [10, 60, 0, 15, 30, 10, 60], { 0: { drop: async () => { await wait(350); await shot(cat, "07-quick-fade"); } }, 2: { card: () => shot(cat, "08-miss") },
+  play(cat, [10, 60, 0, 15, 30, 10, 60], { 0: { drop: async () => { await wait(350); await shot(cat, "07-quick-fade"); } }, 2: { card: () => shot(cat, "08-miss") }, 6: { typing: () => Promise.race([hasLooked, wait(9_000)]) },
     4: { question: async () => { const at = await text(cat, ".ask h1"), left = async () => Number(((await cat.page.getAttribute(".ring", "aria-label")) ?? "").split(" ")[0]); await wait(3_500); before = await left(); cat.cut(); await wait(150); await shot(cat, "12-reconnecting"); await wait(2_500); after = await left(); check((await text(cat, ".ask h1")) === at && after < before && after >= before - 5, `a dropped phone is back on the same question with the time that is left (${before} s, then ${after} s)`); } } }),
 ]);
 await wait(1_600);

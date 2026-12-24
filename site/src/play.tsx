@@ -11,7 +11,7 @@ import { Drop, TierLines } from "./drop.tsx";
 import { Link } from "./link.ts";
 import { Player, type Stage } from "./player.ts";
 import { Results, Sheet } from "./results.tsx";
-import { play as sound, soundOn, toggleSound } from "./sound.ts";
+import { play as sound, setSound, soundOn } from "./sound.ts";
 import { applyTheme } from "./theme.ts";
 import { Podium } from "./podium.tsx";
 
@@ -43,7 +43,22 @@ export function Play({ code }: { code: string }) {
     window.visualViewport?.addEventListener("resize", settle);
     return () => window.visualViewport?.removeEventListener("resize", settle);
   }, [stage.is]);
-  useEffect(() => { if (stage.is === "question" && matchMedia("(pointer: fine)").matches) box.current?.focus(); if (stage.is === "drop") box.current?.blur(); if (stage.is === "card" && !stage.got.pts) sound("miss"); }, [stage]);
+  useEffect(() => { if (stage.is === "question" && matchMedia("(pointer: fine)").matches) box.current?.focus(); if (stage.is === "drop") box.current?.blur(); }, [stage]);
+  // What you hear follows what you see. Coming back to the same question after a dropped connection is silent.
+  const heard = useRef(""), now = stage.is + ("i" in stage ? stage.i : "");
+  useEffect(() => {
+    if (heard.current === now) return;
+    const first = !heard.current; heard.current = now;
+    if (first) return;
+    if (stage.is === "lobby") sound("join");
+    if (stage.is === "question") sound("question");
+    if (stage.is === "card" && !stage.got.pts) sound("miss");
+    if (stage.is === "results") sound("results");
+    if (stage.is === "podium") sound("podium");
+  }, [now]);
+  const reply = player.reply.value, notice = player.notice.value;
+  useEffect(() => { if (reply?.is === "no" || reply?.is === "hint") sound(reply.is); }, [reply]);
+  useEffect(() => { if (notice) sound("notice"); }, [notice]);
 
   if (stage.is === "start" || stage.is === "door" || stage.is === "elsewhere" || (line === "lost" && !me))
     return <div class="game"><section class="play"><Bag max={max} /><Outside stage={stage} lost={line === "lost"} retry={() => (player.link as Link).open()} here={() => player.playHere()} /></section></div>;
@@ -93,7 +108,7 @@ function Tabs({ tab, set, stage, most }: { tab: "play" | "board"; set: (t: "play
     <nav class="tabs" role="tablist">
       <button type="button" role="tab" aria-selected={tab === "play"} onClick={() => set("play")}>Play{seconds > 0 && <span class={seconds <= 5 ? "secs hurry" : "secs"}><Num n={Math.min(seconds, most)} /></span>}</button>
       <button type="button" role="tab" aria-selected={tab === "board"} onClick={() => set("board")}>Leaderboard</button>
-      <button type="button" class="sound" aria-pressed={soundOn.value} aria-label={soundOn.value ? "Turn sound off" : "Turn sound on"} onClick={toggleSound}>
+      <button type="button" class="sound" aria-pressed={soundOn.value} aria-label={soundOn.value ? "Turn sound off" : "Turn sound on"} onClick={() => setSound(!soundOn.value)}>
         <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor" />{soundOn.value ? <path d="M16 8.500q3 3.500 0 7M18.500 6q5 6 0 12" /> : <path d="M16.500 9.500l5 5M21.500 9.500l-5 5" />}</svg>
       </button>
     </nav>
@@ -154,6 +169,7 @@ function Lobby({ player, me, between }: { player: Player; me: string; between: b
       <h1>{mine?.n ?? ""}, you're in</h1>
       <p class="count"><b><Num n={rows.length} /></b> in the room</p>
       <Stickers rows={rows} me={me} slots={innerWidth < 900 ? 12 : 27} />
+      <button type="button" class="hear" aria-pressed={soundOn.value} onClick={() => setSound(!soundOn.value)}>{soundOn.value ? "Sound is on" : "Turn sound on"}</button>
       <p class="wait">{between ? "Waiting for the next round" : "Waiting for the host"}</p>
     </div>
   );
@@ -161,7 +177,7 @@ function Lobby({ player, me, between }: { player: Player; me: string; between: b
 
 function Countdown({ until, round }: { until: number; round: number }) {
   const n = Math.min(3, Math.ceil(useLeft(until) / 1000));
-  useEffect(() => { if (n) sound("tick"); }, [n]);
+  useEffect(() => sound(n ? "count" : "go"), [n]);
   return <div class="countdown" role="timer"><p>Round {round}</p><b key={n}>{n || "Go"}</b></div>;
 }
 
@@ -173,7 +189,7 @@ function AnswerBar({ player, box, stage, seconds }: { player: Player; box: { cur
   const left = useLeft(on ? stage.ends : 0), read = on ? Math.max(0, stage.opens - performance.now()) : 0, shown = Math.min(seconds, Math.ceil(left / 1000));
   const total = seconds * 1000, timing = on ? { animationDuration: total + "ms", animationDelay: `${stage.ends - total - performance.now()}ms` } : undefined;
   const hurry = on && !read && shown <= 5;
-  useEffect(() => { if (hurry && shown) sound("tick"); }, [hurry, shown]);
+  useEffect(() => { if (hurry && shown) sound("tick", shown); }, [hurry, shown]);
   return (
     <form class={on ? "bar" : "bar idle"} aria-hidden={!on} onSubmit={(e) => { e.preventDefault(); player.guess(); box.current?.focus(); }}>
       {reply && <p class={"reply " + reply.is} role="status" key={reply.is + ("text" in reply ? reply.text : "")}>
