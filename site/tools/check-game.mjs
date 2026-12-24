@@ -16,6 +16,7 @@ const browser = await chromium.launch(), trouble = [];
 async function open(name, path, viewport, more = {}) {
   const context = await browser.newContext({ viewport, deviceScaleFactor: viewport.width < 500 ? 2 : 1, permissions: live ? ["clipboard-read", "clipboard-write"] : [], ...more }), page = await context.newPage();
   page.on("pageerror", (e) => trouble.push(`${name}: ${e.message}`)); page.on("console", (m) => { if (m.type() === "error" && !/WebSocket/.test(m.text())) trouble.push(`${name}: ${m.text().slice(0, 160)}`); });
+  await page.addInitScript(() => { const { start } = OscillatorNode.prototype; window.tones = 0; OscillatorNode.prototype.start = function (...at) { window.tones++; return start.apply(this, at); }; });
   let sockets = []; await page.routeWebSocket(/\/room\//, (ws) => { ws.connectToServer(); sockets.push(ws); });
   await page.goto(SITE + path);
   return { name, page, cut: () => { sockets.forEach((s) => s.close({ code: 3001, reason: "test" }).catch(() => {})); sockets = []; } };
@@ -46,6 +47,7 @@ await press(host, "Settings"); await press(host, "Restore the original settings"
 const screen = await open("projector", "#/screen/TEST", WIDE), ann = await open("phone", "#/TEST", PHONE, { hasTouch: true, isMobile: true }), ben = await open("wide", "#/TEST", WIDE), cat = await open("calm", "#/TEST", PHONE, { reducedMotion: "reduce" });
 const players = [[ann, "Sam"], [ben, "Sam"], [cat, "Catherine Lim XL"]];
 for (const [p] of players) await p.page.waitForSelector(".join"); await wait(900); await shot(ann, "01-join"); await shot(ben, "01-join"); await ann.page.setViewportSize({ width: 375, height: 340 }); await wait(300); await shot(ann, "01-join-keyboard"); await ann.page.setViewportSize({ width: 375, height: 553 }); await wait(300); await shot(ann, "01-join-small"); await ann.page.setViewportSize(PHONE);
+const picked = (p, name) => p.page.getAttribute(`.choice button:text-is("${name}")`, "aria-pressed").then((x) => x === "true"), silent = (await Promise.all(players.map(([p]) => picked(p, "Off")))).every(Boolean); await press(ann, "On", ".choice");
 for (const [i, [p, name]] of players.entries()) { await p.page.fill(".field input", name); await p.page.click(`.join fieldset label:nth-of-type(${i + 2})`); await press(p, "Jump in"); await p.page.waitForSelector(".lobby"); }
 check((await text(ben, ".lobby h1")).startsWith("Sam 2"), "a name that is taken gets a number"); await wait(900);
 for (const p of [ann, ben, host]) await shot(p, "02-lobby"); await projector("02-lobby");
@@ -92,6 +94,7 @@ await Promise.all([
 ]);
 await wait(1_600);
 for (const [p, name] of players) check(Number(await text(p, ".final h1")) === scores.get(p), `${name} on ${p.name} ends on ${scores.get(p)} points, as the answers say`);
+const tones = await Promise.all(players.map(([p]) => p.page.evaluate(() => window.tones))); check(silent && tones[0] > 50 && !tones[1] && !tones[2], `the sound starts off, and only the phone that picked On on the join page plays any (${tones.join(", ")} tones)`);
 check(new Set([...seen.values()].map((s) => s.join())).size === 1 && new Set(seen.get(ann)).size === 7, "all three got the same 7 questions in the same order");
 await shot(ann, "13-results"); await shot(ben, "13-results"); await ann.page.setViewportSize({ width: 375, height: 2_050 }); await wait(900); await shot(ann, "14-results-whole"); await ann.page.setViewportSize(PHONE);
 check(/^(Better than \d+% of the room|Better than everyone else|First one out of the exam hall)$/.test(await text(ann, ".standing")), `the bell curve says: ${await text(ann, ".standing")}`);
@@ -113,7 +116,7 @@ const first = [...seen.get(ann)]; await press(host, "Next round"); await ann.pag
 check(!first.includes(await text(ann, ".ask h1")), "the second round has a different question"); const q = bank.get((await text(ann, ".category")) + (await text(ann, ".ask h1"))); await ann.page.fill(".bar input", q.tiers[60][0][0]); await ann.page.press(".bar input", "Enter"); await ann.page.waitForSelector(".result"); await wait(300);
 await press(host, "End round"); await press(host, "End it for everyone?"); await ann.page.waitForTimeout(500); await ann.page.click(".result .go"); await ann.page.waitForSelector(".results"); await press(host, "Show the podium"); await ann.page.waitForSelector(".podium"); await wait(5_000); // third, second and first come up in turn, and then the best team
 for (const p of [ann, ben]) await shot(p, "19-podium"); await projector("19-podium"); const top = [...scores.entries()].map(([p, s]) => s + (p === ann ? 60 : 0)).sort((a, b) => b - a)[0]; check((await text(ann, ".p1 .step span")) === String(top), `scores add up across rounds: the winner has ${top}`); check((await text(screen, ".best-team")).includes(`${top} a player`), "and the projector's podium names the best team");
-await press(host, "New game"); await press(host, "Clear all players and scores?"); await press(host, "Settings"); await press(host, "Restore the original settings"); await press(host, "Go back to the originals?"); await ann.page.waitForSelector(".join"); await wait(900); await shot(ann, "20-new-game"); check((await ann.page.inputValue(".field input")) === "Sam", "after a new game the phone remembers the name");
+await press(host, "New game"); await press(host, "Clear all players and scores?"); await press(host, "Settings"); await press(host, "Restore the original settings"); await press(host, "Go back to the originals?"); await ann.page.waitForSelector(".join"); await wait(900); await shot(ann, "20-new-game"); check((await ann.page.inputValue(".field input")) === "Sam" && (await picked(ann, "On")), "after a new game the phone remembers the name, and that the sound is on");
 check(!trouble.length, trouble.length ? "problems on the pages:\n        " + [...new Set(trouble)].join("\n        ") : "no errors, and nothing sticks out or is cut off");
 for (const [ok, what] of results) console.log(`${ok ? "PASS" : "FAIL"}  ${what}`);
 await browser.close(); process.exit(results.every(([ok]) => ok) ? 0 : 1);

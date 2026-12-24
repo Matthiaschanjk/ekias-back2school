@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Phase, Row } from "../../shared/protocol.ts";
 import { cheers } from "./cheers.ts";
-import { play, setSound, soundOn, soundWaits } from "./sound.ts";
+import { keptSound, play, setSound, soundOn, soundWaits } from "./sound.ts";
 
 /** The big moments, for the whole room: names popping in, somebody's 100, a new leader, the end of a round and the podium. */
 export function useScreenSounds(phase: Phase, rows: Row[] | null) {
@@ -26,7 +26,7 @@ export function SoundHint() {
     let first = true;
     const click = () => { if (first) { first = false; setSound(true, false); } else setSound(!soundOn.value, false); show(true); };
     addEventListener("click", click);
-    return () => removeEventListener("click", click);
+    return () => { removeEventListener("click", click); keptSound(); };
   }, []);
   useEffect(() => { if (!shown) return; const t = setTimeout(() => show(false), quiet ? 30_000 : 2_500); return () => clearTimeout(t); }, [shown, quiet]);
   return shown ? <p class="hint-sound">{quiet ? "Click anywhere to turn the sound on" : "Sound is on"}</p> : null;

@@ -15,7 +15,7 @@ import { HowTo } from "./howto.tsx";
 import { Link } from "./link.ts";
 import { Player, type Stage } from "./player.ts";
 import { Results, Sheet } from "./results.tsx";
-import { play as sound, setSound, soundOn } from "./sound.ts";
+import { play as sound, setSound, soundOn, type Sound } from "./sound.ts";
 import { applyTheme } from "./theme.ts";
 import { Podium } from "./podium.tsx";
 
@@ -114,11 +114,18 @@ function Tabs({ tab, set, stage, most }: { tab: "play" | "board"; set: (t: "play
       <button type="button" role="tab" aria-selected={tab === "play"} onClick={() => set("play")}>Play{seconds > 0 && <span class={seconds <= 5 ? "secs hurry" : "secs"}><Num n={Math.min(seconds, most)} /></span>}</button>
       <button type="button" role="tab" aria-selected={tab === "board"} onClick={() => set("board")}>Leaderboard</button>
       <button type="button" class="sound" aria-pressed={soundOn.value} aria-label={soundOn.value ? "Turn sound off" : "Turn sound on"} onClick={() => setSound(!soundOn.value)}>
-        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor" />{soundOn.value ? <path d="M16 8.500q3 3.500 0 7M18.500 6q5 6 0 12" /> : <path d="M16.500 9.500l5 5M21.500 9.500l-5 5" />}</svg>
+        <Speaker on={soundOn.value} />
       </button>
     </nav>
   );
 }
+const Speaker = ({ on }: { on: boolean }) => <svg class="speaker" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor" />{on ? <path d="M16 8.500q3 3.500 0 7M18.500 6q5 6 0 12" /> : <path d="M16.500 9.500l5 5M21.500 9.500l-5 5" />}</svg>;
+/** Asked before anyone joins, because the speaker in the corner is easy to miss. */
+const SoundChoice = () => (
+  <div class="choice" role="group" aria-labelledby="choice"><span id="choice">Sound effects</span>
+    <div class="switch">{[false, true].map((on) => <button key={String(on)} type="button" aria-pressed={soundOn.value === on} onClick={() => setSound(on)}><Speaker on={on} />{on ? "On" : "Off"}</button>)}</div>
+  </div>
+);
 
 /** One point is one centimetre, so the counter runs with the camera. The depth itself is on the tape. */
 function Points() { const n = useComputed(() => Math.max(0, Math.round(camera.value))); return <Num n={n.value} />; }
@@ -157,8 +164,9 @@ function Join({ player, note, title }: { player: Player; note?: string; title: s
       {note && <p class="note" role="status">{note}</p>}
       <label class="field"><span>Your name</span><input ref={box} value={name} onInput={(e) => setName(e.currentTarget.value)} maxLength={NAME_MAX} autocomplete="off" autocorrect="off" spellcheck={false} enterkeyhint="go" placeholder="Up to 16 letters" /></label>
       <fieldset><legend>Your buddy is your team</legend>
-        {BUDDIES.map((b, i) => <label key={b} class={buddy === i ? "chosen" : ""}><input type="radio" name="buddy" checked={buddy === i} onChange={() => setBuddy(i)} /><Buddy b={i} size={58} /><span>{teamName(i)}</span></label>)}
+        {BUDDIES.map((b, i) => <label key={b} class={buddy === i ? "chosen" : ""}><input type="radio" name="buddy" checked={buddy === i} onChange={() => { setBuddy(i); sound("tap"); }} /><Buddy b={i} size={58} /><span>{teamName(i)}</span></label>)}
       </fieldset>
+      <SoundChoice />
       <button class="go big">Jump in</button>
     </form>
   );
@@ -232,24 +240,26 @@ function AnswerBar({ player, box, stage, seconds }: { player: Player; box: { cur
 }
 
 const plain = (s: string) => s.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/^(a|an|the|my|some) /, "").replace(/[^\p{L}\p{N}+#]/gu, "").replace(/s$/, "");
-/** What an answer did to the player's place, against what everyone else had at that moment. */
-function news(player: Player, i: number, pts: number) {
+/** What an answer did to the player's place, against what everyone else had at that moment. Good news has a sound, and up says how many places it is about. */
+function news(player: Player, i: number, pts: number): { text: string; cheer?: Sound; up?: number } {
   const now = player.place(i + 1), was = i ? player.place(i) : null; // everyone starts level, so the first answer moves nobody
-  if (!now || now.of < 2) return "";
-  if (pts && now.at === 1) return was?.at === 1 ? "Still in the lead" : "You're in the lead!";
-  return pts && was && was.at > now.at ? `Up ${plural(was.at - now.at, "place")}, now ${place(now.at)} of ${now.of}` : `${place(now.at)} of ${now.of} right now`;
+  if (!now || now.of < 2) return { text: "" };
+  if (pts && now.at === 1) return was?.at === 1 ? { text: "Still in the lead" } : { text: "You're in the lead!", cheer: "leader" };
+  const up = pts && was ? was.at - now.at : 0;
+  return up > 0 ? { text: `Up ${plural(up, "place")}, now ${place(now.at)} of ${now.of}`, cheer: "up", up } : { text: `${place(now.at)} of ${now.of} right now` };
 }
 function Card({ player, stage: { i, got, leaves }, settings, last, next }: { player: Player; stage: At<"drop" | "card">; settings: Settings; last: boolean; next: () => void }) {
   const tier = settings.tiers[got.pts], button = useRef<HTMLButtonElement>(null), leaving = !!player.waiting.value;
   const stays = useMemo(() => Math.max(0, leaves - performance.now()) + "ms", [leaves]), moved = useMemo(() => untracked(() => news(player, i, got.pts)), [got]);
   useEffect(() => { if (matchMedia("(pointer: fine)").matches) button.current?.focus({ preventScroll: true }); }, []);
+  useEffect(() => { if (!moved.cheer) return; const t = setTimeout(() => sound(moved.cheer!, moved.up), 200); return () => clearTimeout(t); }, [moved]); // once the landing has mostly died away
   return (
     <article class={leaving ? "result leaving" : "result"} style={{ "--tier": `var(--t${got.pts})` }}>
       <span class="medal"><Art id={"t" + got.pts} size={76} /></span>
       <h1>{tier.name}</h1>
       {got.pts > 0 && <><p class="said">“{got.typed}”</p>{plain(got.typed) !== plain(got.name) && <p class="as">Counts as {got.name}</p>}<p class="gain">+{got.pts} points, {got.pts} cm deeper</p></>}
       <p class="quip">{tier.line}</p>
-      {moved && <p class="moved">{moved}</p>}
+      {moved.text && <p class="moved">{moved.text}</p>}
       <button type="button" class="go big" ref={button} onClick={next} style={{ "--for": stays }}><i class="fill" /><span>{last ? "See my results" : "Next"}</span></button>
     </article>
   );

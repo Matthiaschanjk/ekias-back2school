@@ -81,7 +81,9 @@ export const SOUNDS = {
   notice: (k: Kit) => { bar(k, 9, 0, 0.34, 0.12); bar(k, 16, 0.08, 0.36, 0.5); },
   /** The projector: somebody got 100. */
   gold: (k: Kit) => { bar(k, 7, 0, 0.4, 0.3); bar(k, 12, 0.07, 0.44, 0.6); sparkle(k, 0.12, 12); },
-  /** The projector: a new name at the top. */
+  /** A better place after an answer: one step more than the places gained, six at most. */
+  up: (k: Kit, places: number) => { for (let i = 0; i <= Math.min(places, 5); i++) bar(k, SCALE[i], i * 0.07, 0.34, 0.3); },
+  /** A new name at the top on the projector, or on the phone of the one who got there. */
   leader: (k: Kit) => { bar(k, 4, 0, 0.36, 0.3); bar(k, 7, 0.12, 0.36, 0.3); bar(k, 12, 0.24, 0.42, 0.7); },
   /** The projector: the round is over. A school bell, more or less. */
   over: (k: Kit) => { for (const at of [0, 0.32, 0.64]) for (const [times, loud] of [[1, 0.26], [2.76, 0.16], [5.4, 0.08], [1.5, 0.12]]) tone(k, { from: 392 * times, late: at, long: at < 0.6 ? 0.6 : 1.9, loud, soft: 0.002 }); },
@@ -105,11 +107,13 @@ export const soundOn = signal(kept());
 /** Browsers only allow sound after the first tap or click on a page. Until then this is true. */
 export const soundWaits = signal(true);
 let audio: AudioContext | undefined, out: AudioNode | undefined;
+/** An iPhone switched to silent mutes web pages, unless they ask for "playback" (iOS 17 and later). That can also pause the player's own music, so only while the sound is on. */
+function session(type: "playback" | "auto") { const s = (navigator as { audioSession?: { type: string } }).audioSession; if (s) s.type = type; }
 
 /** Has to run during a tap. Also brings the sound back after a phone call or a locked screen. */
 function wake() {
   if (!soundOn.value) return;
-  if (!audio) { audio = new AudioContext(); out = mixer(audio); }
+  session("playback"); audio ??= new AudioContext(); out ??= mixer(audio);
   if (audio.state === "running") soundWaits.value = false;
   else void audio.resume().then(() => { soundWaits.value = false; });
 }
@@ -119,9 +123,11 @@ for (const tap of ["click", "touchend", "keydown"]) addEventListener(tap, wake, 
 export function setSound(on: boolean, keep = true) {
   soundOn.value = on;
   if (keep) try { localStorage.setItem(KEY, on ? "on" : "off"); } catch { /* it just won't be remembered */ }
-  wake();
-  if (on) void audio?.resume().then(() => play("join"));
+  if (!on) { out?.disconnect(); out = undefined; return session("auto"); } // at once, also in the middle of a fanfare
+  wake(); void audio?.resume().then(() => play("join"));
 }
+/** Back to this device's own choice, after the projector page, which always starts with sound. */
+export const keptSound = () => { if (kept()) soundOn.value = true; else setSound(false, false); };
 
 const last = new Map<Sound, number>(), GAP: Partial<Record<Sound, number>> = { pop: 0.06, gold: 1.4, leader: 2.5, notice: 0.5 };
 export function play(name: Sound, level = 0) {
